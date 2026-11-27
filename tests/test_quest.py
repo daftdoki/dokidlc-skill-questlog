@@ -1546,12 +1546,14 @@ def test_task_runs_implement_then_evaluate_with_no_document_and_no_reviewer(tmp_
     qid = quest.load_quests(qdir)[0][1]["id"]; capsys.readouterr()
     quest.main([qid, "start"]); d = _at(qdir, qid)
     out = capsys.readouterr().out
-    assert f"{qid} is at implement. Write the failing test, fix it, run the project's checks, and commit, then run: quest {qid} next" in out
-    assert "document:" not in out and "reviewer:" not in out and "gate: agent" in out and f"guidance: {REFERENCES / 'implement.md'}" in out
+    assert f"{qid} is at implement. Write the failing test and run it alone, so it fails for the right reason" in out
+    assert "run the project's checks and its code review skill when it has one" in out and f"--chore --from {qid}" in out
+    assert "document:" not in out and "reviewer:" not in out and "gate: agent" in out
+    assert "guidance:" not in out and "skill:" not in out                        # the state line is the whole instruction
     quest.main([qid, "next"])
     out = capsys.readouterr().out
-    assert f"{qid} is at evaluate goal. Show the creator the commits and ask: is it done? On their word, run: quest {qid} accept" in out
-    assert "reviewer:" not in out and "record:" not in out and "gate: creator" in out
+    assert f"{qid} is at evaluate goal. Show the creator the commits and the test that failed first and passes now, and ask: is it done?" in out
+    assert "reviewer:" not in out and "record:" not in out and "gate: creator" in out and "guidance:" not in out and "skill:" not in out
     (d / "result-review.md").write_text("# Review record: result\n\n## Pass 1\n\nVerdict: another pass\n")
     quest.main([qid]); assert "last pass:" not in capsys.readouterr().out          # a task reads no record
     quest.main([qid, "accept"])
@@ -1865,7 +1867,7 @@ def test_start_records_the_interview_depth_and_the_prototype(tmp_path, monkeypat
     quest.main([ids["C"], "start", "--task", "--prototype"])
     out = capsys.readouterr().out; fm = _fm(_at(qdir, ids["C"]))
     assert fm["prototype"] is True and "interview" not in fm
-    assert f"{ids['C']} is at implement. Build the throwaway on a branch named after the id, commit, then run: quest {ids['C']} next" in out
+    assert f"{ids['C']} is at implement. Build the throwaway on a branch named after the id and leave it unmerged, commit, then run: quest {ids['C']} next" in out
 
 
 def test_readiness_gates_next_out_of_draft_goal(tmp_path, monkeypatch, capsys):

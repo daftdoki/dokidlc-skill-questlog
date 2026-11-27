@@ -102,9 +102,13 @@ KIND_SKIPS = {
 }
 SHAPES = tuple(KIND_SKIPS)
 BRIEF, BRIEF_RECORD = "brief.md", "brief-review.md"       # a chore's one document, in place of goal.md and plan.md
-TASK_SAY = {"implement": "Write the failing test, fix it, run the project's checks, and commit, then run: quest {id} next",
-            "evaluate goal": "Show the creator the commits and ask: is it done? On their word, run: quest {id} accept"}
-PROTOTYPE_SAY = {"implement": "Build the throwaway on a branch named after the id, commit, then run: quest {id} next",
+# A task has no reference to read: its state line is the whole instruction.
+TASK_SAY = {"implement": "Write the failing test and run it alone, so it fails for the right reason; write the least code that passes it; "
+                         "run the project's checks and its code review skill when it has one; commit. If the work grows past one sentence "
+                         "of diff, tell the creator it is a chore: quest new \"Title\" --chore --from {id}. Then run: quest {id} next",
+            "evaluate goal": "Show the creator the commits and the test that failed first and passes now, and ask: is it done? "
+                             "On their word, run: quest {id} accept"}
+PROTOTYPE_SAY = {"implement": "Build the throwaway on a branch named after the id and leave it unmerged, commit, then run: quest {id} next",
                  "evaluate goal": "Write what was learned under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept"}
 EXPLORE_SAY = "Explore with the creator as references/goal.md says, write goal.md, then run: quest {id} next"
 INTERVIEWS = ("define", "explore")               # how deep the goal interview goes for a quest; recorded as `interview:` at start
@@ -1175,7 +1179,9 @@ def print_guidance(fm: dict, root: Path, d: Path) -> None:
         s = BY_NAME.get(str(fm.get("resume"))) or BY_NAME[first_state(fm)]
     if s is None:
         return
-    print(f"guidance: {REFERENCES / reference_for(s, fm)}")
+    task = fm.get("kind") == "task"                 # a task's state line carries its instructions: no reference, no writing skill
+    if not task:
+        print(f"guidance: {REFERENCES / reference_for(s, fm)}")
     doc = document_for(s, fm)
     if doc:
         print(f"document: {d / doc}")
@@ -1200,6 +1206,8 @@ def print_guidance(fm: dict, root: Path, d: Path) -> None:
     overlay = quests_dir(root) / GUIDANCE_DIR / reference_for(s, fm)
     if overlay.is_file():
         print(f"overlay: {overlay}")
+    if task:
+        return
     problem = writing_skill_problem(root)
     print(f"skill: {WRITING_SKILL}" if problem is None else f"skill: {problem[0]}; {problem[1]}")
 
