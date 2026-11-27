@@ -127,7 +127,7 @@ Work is tracked as quests and chores under `docs/quests/`. Run `quest log` to se
 """
 
 USAGE = """Usage:
-  quest new "Title" [--task|--chore|--quest] [--goal TEXT] [--done-when TEXT] [--from ID]   capture an idea, or open a shaped entry; --from cites an earlier entry
+  quest new "Title" [--task|--chore|--quest] [--goal TEXT] [--done-when TEXT] [--description TEXT] [--from ID]   capture an idea, or open a shaped entry; --description keeps the creator's words; --from cites an earlier entry
   quest log                      what is open, one line each
   quest history [--all] [--limit N]   completed work, newest first; --all adds abandoned
   quest doctor [--fix] [--brief]  check the tracker; --fix migrates and repairs
@@ -345,8 +345,12 @@ def render_page(fm: dict, body: str) -> str:
     return f"---\n{dumped}---\n{body if body.endswith(chr(10)) else body + chr(10)}"
 
 
-def quest_body(goal: str, done_when: str) -> str:
-    return f"## Goal\n\n{goal}\n\n## Done when\n\n{done_when}\n"
+def quest_body(goal: str | None, done_when: str | None, description: str | None = None) -> str:
+    """The page body: Goal and Done when for a shaped entry (None for an idea, which has neither), then the creator's own Description."""
+    parts = [] if goal is None else [f"## Goal\n\n{goal}\n", f"## Done when\n\n{done_when}\n"]
+    if description:
+        parts.append(f"## Description\n\n{description}\n")
+    return "\n".join(parts)
 
 
 def load_quests(qdir: Path) -> list[tuple[Path, dict]]:
@@ -1515,6 +1519,7 @@ def cmd_new(rest: list[str]) -> None:
     p.add_argument("--from", dest="source", metavar="ID", help="an earlier entry this builds on; its Learned paragraph is copied in")
     p.add_argument("--goal", help="what the creator wants to accomplish")
     p.add_argument("--done-when", help="how we will know it is done")
+    p.add_argument("--description", help="the creator's own words, kept as they were said")
     args = p.parse_args(rest)
     root = project_root()
     check_format(root)
@@ -1530,7 +1535,9 @@ def cmd_new(rest: list[str]) -> None:
     fm = {"id": qid, "title": args.title, "kind": kind, "state": BACKLOG, "history": [entry(at, BACKLOG)]}
     if kind != "idea":
         fm.update(shaped(fm, kind, at))
-    body = quest_body(args.goal or "(what the creator wants to accomplish)", args.done_when or "(how we will know)")
+    shaped_kind = kind != "idea"
+    body = quest_body(args.goal or "(what the creator wants to accomplish)" if shaped_kind else None,
+                      args.done_when or "(how we will know)" if shaped_kind else None, args.description)
     if source:
         sd, sfm = source
         fm["from"] = sfm["id"]

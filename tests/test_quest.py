@@ -1950,3 +1950,21 @@ def test_stops_and_gates_wake_the_creator(tmp_path, monkeypatch, capsys, desktop
     (d / "design.md").write_text("x\n"); desktop_notifications.clear(); capsys.readouterr()
     quest.main([qid, "next"])                                                  # the run lands on review design, a creator gate
     assert len(desktop_notifications) == 1 and desktop_notifications[0][1].startswith(f"{qid} is at review design.")
+
+
+def test_capture_keeps_the_creators_words(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    quest.main(["new", "Look at the cache", "--description", "The cache misses on every restart; maybe warm it?"])
+    d, fm = quest.load_quests(qdir)[0]
+    body = (d / "quest.md").read_text().split("---", 2)[2]
+    assert fm["kind"] == "idea"
+    assert "## Description\n\nThe cache misses on every restart; maybe warm it?\n" in body
+    assert "## Goal" not in body and "## Done when" not in body
+    quest.main(["new", "Bare idea"])                                              # no words: an empty body, no placeholders
+    d = next(p for p, f in quest.load_quests(qdir) if f["title"] == "Bare idea")
+    assert "## Goal" not in (d / "quest.md").read_text() and "(how we will know)" not in (d / "quest.md").read_text()
+    quest.main(["new", "Fix", "--chore", "--goal", "G", "--description", "why"])  # a shaped kind keeps Goal and Done when, Description after
+    d = next(p for p, f in quest.load_quests(qdir) if f["title"] == "Fix")
+    body = (d / "quest.md").read_text().split("---", 2)[2]
+    assert body.index("## Goal") < body.index("## Done when") < body.index("## Description")
