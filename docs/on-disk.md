@@ -55,7 +55,7 @@ kind: quest                # or chore, task, idea
 interview: define          # a quest's goal interview depth, or explore; set at start
 prototype: true            # a task started with --prototype; evaluate goal needs a ## Learned paragraph below
 from: 2609042210-7q        # the entry this one cites, written by new --from
-commits: 3f2a9c81d0e5..b41e0d27a9c3  # a task written by record-task: the full shas of the commits that did the work
+commits: 3f2a9c81d0e5c7a4b8f19e2d6a3c5b7e9f1d2a4c..b41e0d27a9c3f5e8d1b2c4a6e9f3d7b1c5a8e2f0  # a task written by record-task: the full shas of the commits that did the work
 checklist:                 # the plan's or brief's steps as accepted, recorded on entering implement
 - 3f2a9c81d0
 state: review plan         # a state name, or backlog, completed, abandoned
