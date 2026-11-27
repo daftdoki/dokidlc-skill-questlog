@@ -1867,7 +1867,8 @@ def test_start_records_the_interview_depth_and_the_prototype(tmp_path, monkeypat
     quest.main([ids["C"], "start", "--task", "--prototype"])
     out = capsys.readouterr().out; fm = _fm(_at(qdir, ids["C"]))
     assert fm["prototype"] is True and "interview" not in fm
-    assert f"{ids['C']} is at implement. Build the throwaway on a branch named after the id and leave it unmerged, commit, then run: quest {ids['C']} next" in out
+    assert f"{ids['C']} is at implement. Build the throwaway on a branch named after the id and leave it unmerged, and commit." in out
+    assert f"under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {ids['C']} accept" in out
 
 
 def test_readiness_gates_next_out_of_draft_goal(tmp_path, monkeypatch, capsys):
@@ -1983,3 +1984,33 @@ def test_start_task_creates_and_starts_in_one_call(tmp_path, monkeypatch, capsys
     out = capsys.readouterr().out
     assert f"{qid} is at implement." in out and out.count(f"{qid} is ") == 1    # one state line, not new's and start's
     assert "| task | implement | Fix the typo |" in (qdir / "README.md").read_text()
+
+
+def test_accept_at_task_implement_completes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    quest.main(["start-task", "Fix the typo"])
+    qid = quest.load_quests(qdir)[0][1]["id"]
+    out = capsys.readouterr().out
+    assert f"and ask: is it done? On their word, run: quest {qid} accept" in out    # implement ends on the creator's word
+    quest.main([qid, "accept"])
+    fm = _fm(_at(qdir, qid))
+    assert fm["state"] == "completed"
+    assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement", "evaluate goal", "completed"]
+    out = capsys.readouterr().out
+    assert f"{qid} is completed. Commit the tracker, docs/quests, in one commit." in out
+    assert qid not in (qdir / "README.md").read_text()
+
+
+def test_accept_at_prototype_implement_needs_learned(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    quest.main(["new", "Try a cache", "--task"])
+    qid = quest.load_quests(qdir)[0][1]["id"]
+    quest.main([qid, "start", "--task", "--prototype"]); capsys.readouterr()
+    with pytest.raises(SystemExit):
+        quest.main([qid, "accept"])
+    assert "write what was learned under ## Learned" in capsys.readouterr().err
+    d = _at(qdir, qid); (d / "quest.md").write_text((d / "quest.md").read_text() + "\n## Learned\n\nWarm caches lie.\n")
+    quest.main([qid, "accept"])
+    assert _fm(_at(qdir, qid))["state"] == "completed"

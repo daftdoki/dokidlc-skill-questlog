@@ -105,10 +105,12 @@ BRIEF, BRIEF_RECORD = "brief.md", "brief-review.md"       # a chore's one docume
 # A task has no reference to read: its state line is the whole instruction.
 TASK_SAY = {"implement": "Write the failing test and run it alone, so it fails for the right reason; write the least code that passes it; "
                          "run the project's checks and its code review skill when it has one; commit. If the work grows past one sentence "
-                         "of diff, tell the creator it is a chore: quest new \"Title\" --chore --from {id}. Then run: quest {id} next",
+                         "of diff, tell the creator it is a chore: quest new \"Title\" --chore --from {id}. Then show the creator the commits and "
+                         "the test that failed first and passes now, and ask: is it done? On their word, run: quest {id} accept",
             "evaluate goal": "Show the creator the commits and the test that failed first and passes now, and ask: is it done? "
                              "On their word, run: quest {id} accept"}
-PROTOTYPE_SAY = {"implement": "Build the throwaway on a branch named after the id and leave it unmerged, commit, then run: quest {id} next",
+PROTOTYPE_SAY = {"implement": "Build the throwaway on a branch named after the id and leave it unmerged, and commit. Write what was learned "
+                              "under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept",
                  "evaluate goal": "Write what was learned under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept"}
 EXPLORE_SAY = "Explore with the creator as references/goal.md says, write goal.md, then run: quest {id} next"
 INTERVIEWS = ("define", "explore")               # how deep the goal interview goes for a quest; recorded as `interview:` at start
@@ -500,6 +502,8 @@ def say(fm: dict) -> str:
         return f"{qid} is in the backlog as an idea. Shape and start it with: quest {qid} start --task, --chore, or --quest"
     if fm.get("state") == BACKLOG:
         return f"{qid} is in the backlog as a {fm.get('kind', 'quest')}. Start it with: quest {qid} start"
+    if fm.get("state") == COMPLETED and fm.get("kind") == "task":
+        return f"{qid} is completed. Commit the tracker, {ROOT_NAME}, in one commit."
     return f"{qid} is {fm.get('state')}."
 
 
@@ -1440,6 +1444,10 @@ def cmd_accept(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     """The creator's word at a creator gate. The verdict is printed and not enforced: the creator decides."""
     no_args(rest, "accept")
     s = require_at_state(fm)
+    if fm.get("kind") == "task" and s.name == "implement":
+        # a task closes from implement in one call: evaluate goal is passed through on the same word of the creator
+        history, mid = advance(d, fm, s.name)
+        fm, s = {**fm, "history": append_history({**fm, "history": history}, mid)}, BY_NAME[mid]
     if not s.creator:
         die(f"{fm['id']} is at {s.name}, the agent's gate; run: quest {fm['id']} next")
     if s.name == "evaluate goal" and fm.get("prototype") and not learned(d):
