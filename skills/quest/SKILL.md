@@ -17,7 +17,8 @@ tracker files with Read and write stage files with Write or Edit; Bash
 that redirects into `docs/quests/` is denied.
 
 Two command shapes. `quest log`, `quest history`, `quest new`, `quest
-doctor`, and `quest init` stand alone. Everything about one quest puts
+start-task`, `quest record-task`, `quest doctor`, and `quest init` stand
+alone. Everything about one quest puts
 its id first: `quest ID`, `quest ID start`, `quest ID next`, `quest ID
 accept`. Run `quest --help` for the list; every verb prints one state
 line that says where the quest is and what to do next, and that line is
@@ -33,7 +34,7 @@ leaves every state but the three gates. It refuses at a gate.
 
 The creator's, run only when the creator asked for it in this
 conversation and after you have shown the exact command: `quest new`,
-`quest ID start`, `quest ID defer`, `quest ID accept`, `quest ID skip`,
+`quest start-task`, `quest record-task`, `quest ID start`, `quest ID defer`, `quest ID accept`, `quest ID skip`,
 `quest ID abandon`, `quest init`. No permission rule prompts on them;
 this rule is what keeps them the creator's. `quest ID next
 --confirmed`, which leaves an agent gate whose loop stopped short, is
@@ -150,7 +151,17 @@ its words say goes to the creator.
 ## Walk-throughs for creator verbs
 
 When the creator gives a bare description to record, capture it: show
-and run `quest new "Title"`. That is an idea; ask nothing more.
+and run `quest new "Title" --description "..."`, with the creator's
+words verbatim. That is an idea; ask nothing more.
+
+When the creator asks for a change that fits one sentence, that request
+is the ask for a task: show and run `quest start-task "Title"`, and the
+state line it prints is the instruction. It ends on `quest ID accept`,
+run on the creator's word that it is done, which closes the task from
+implement; then commit the tracker once.
+
+When the creator says work was already done outside questlog, record
+it: show and run `quest record-task "Title" --commits A..B`.
 
 When the creator asks to open work and knows its shape, gather the
 title, the Goal, and the Done when, then show and run `quest new "Title"

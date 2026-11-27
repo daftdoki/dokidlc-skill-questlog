@@ -25,7 +25,8 @@ Deviations from plan, kept empty here and filled during implementation.
 
 ## Before you write
 
-Read the Goal and Done when in `quest.md`, and the code each step will
+Read the Goal and Done when in `quest.md`, and the Description when the
+chore began as an idea, and the code each step will
 touch, so the steps name real functions and real files. Search iirc
 for the title and for each tool the steps touch.
 

@@ -30,10 +30,10 @@ says why. A line met differently than planned points at the Deviations from plan
 Beside it, the `checklist:` line `quest ID` prints: every step ticked,
 none changed.
 
-For a task there is no loop and no record: show the commits, the test
-that failed first and passes now, and ask whether it is done. For a
-prototype, write the `## Learned` paragraph into `quest.md` first and
-show it beside the commits; `accept` refuses without it.
+For a task there is no loop and no record: its state line says what to
+show the creator, and `quest ID accept` closes it from implement or from
+evaluate goal. For a prototype, show the `## Learned` paragraph beside
+the commits; `accept` refuses without it.
 
 Answer each question with the evidence, and where a question finds a
 gap, fix it, commit, and show the fix.

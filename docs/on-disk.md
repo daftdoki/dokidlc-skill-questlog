@@ -55,6 +55,7 @@ kind: quest                # or chore, task, idea
 interview: define          # a quest's goal interview depth, or explore; set at start
 prototype: true            # a task started with --prototype; evaluate goal needs a ## Learned paragraph below
 from: 2609042210-7q        # the entry this one cites, written by new --from
+commits: 3f2a9c8..b41e0d2  # a task written by record-task: the commits that did the work
 checklist:                 # the plan's or brief's steps as accepted, recorded on entering implement
 - 3f2a9c81d0
 state: review plan         # a state name, or backlog, completed, abandoned
@@ -80,7 +81,17 @@ What you want.
 ## Done when
 
 How you will know.
+
+## Description
+
+The creator's words, from new --description.
 ```
+
+An idea's body holds only its `## Description`, or nothing when the
+creator gave no words: it has no Goal or Done when until it is shaped. A
+shaped entry's Description follows its Done when. `record-task` writes a
+task straight to completed, with implement, evaluate goal, and
+completed in its history and the range in `commits:`.
 
 An idea is a captured title with one history entry; `quest ID start
 --task`, `--chore`, or `--quest` shapes it and writes the kind's skips

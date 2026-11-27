@@ -146,7 +146,7 @@ USAGE = """Usage:
   quest ID notify [TEXT]         the state line, and a desktop notification where the platform has one
   quest ID defer                 back to the backlog; the state is kept
   quest ID next [--confirmed]    the current state is done; enter the next one; refuses at a creator gate
-  quest ID accept                the creator's word at review goal, review design, and evaluate goal; evaluate goal enters release when the document has Release items
+  quest ID accept                the creator's word at review goal, review design, and evaluate goal; evaluate goal enters release when the document has Release items; closes a task from implement
   quest ID skip                  skip the current state; research and design take their review with them
   quest ID abandon "reason"      terminal; files stay, the entry leaves the log
 

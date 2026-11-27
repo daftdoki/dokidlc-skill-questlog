@@ -18,7 +18,8 @@ answered.
 judged. It has these parts, in this order: Background, Ready to start when,
 Questions and answers, How we will know it is done, and after an explore
 interview Options seen. The quest's `quest.md` already holds a
-Goal and a Done when in the creator's first words; `goal.md` is where
+Goal and a Done when, and for a captured idea its Description, in the
+creator's first words; `goal.md` is where
 those become precise.
 
 ## Interview
