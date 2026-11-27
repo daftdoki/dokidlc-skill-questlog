@@ -135,6 +135,7 @@ Work is tracked as quests and chores under `docs/quests/`. Run `quest log` to se
 USAGE = """Usage:
   quest new "Title" [--task|--chore|--quest] [--goal TEXT] [--done-when TEXT] [--description TEXT] [--from ID]   capture an idea, or open a shaped entry; --description keeps the creator's words; --from cites an earlier entry
   quest start-task "Title" [--goal TEXT] [--done-when TEXT]   open a task and start it at implement, in one call
+  quest record-task "Title" --commits A..B [--goal TEXT]   record work done outside questlog as a completed task
   quest log                      what is open, one line each
   quest history [--all] [--limit N]   completed work, newest first; --all adds abandoned
   quest doctor [--fix] [--brief]  check the tracker; --fix migrates and repairs
@@ -151,7 +152,7 @@ USAGE = """Usage:
 
 States, in order: {states}
 An entry sits under docs/quests/active/, backlog/, completed/, or abandoned/; the verbs move it.
-init, new, start-task, start, defer, skip, accept, and abandon are run on the creator's word; next is the agent's.
+init, new, start-task, record-task, start, defer, skip, accept, and abandon are run on the creator's word; next is the agent's.
 """.format(states=", ".join(s.name for s in STATES))
 
 
@@ -1572,6 +1573,35 @@ def cmd_new(rest: list[str]) -> None:
     print(say(fm))
 
 
+def resolves(root: Path, ref: str) -> bool:
+    """Whether git resolves `ref` to a commit in the project."""
+    try:
+        return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture_output=True).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def cmd_record_task(rest: list[str]) -> None:
+    """Work already done outside questlog, recorded as a completed task in one call."""
+    p = argparse.ArgumentParser(prog="quest record-task")
+    p.add_argument("title")
+    p.add_argument("--commits", required=True, metavar="A..B", help="the range of commits that did the work")
+    p.add_argument("--goal", help="what the work accomplished")
+    args = p.parse_args(rest)
+    root = project_root()
+    start, sep, end = args.commits.partition("..")
+    if not (sep and start and end and resolves(root, start) and resolves(root, end)):
+        die(f"--commits takes A..B, two commits git resolves in {root}: {args.commits}", 2)
+    root, d, fm = create_entry(args.title, "task", args.goal, extra={"commits": args.commits})
+    at = now_iso()
+    for name in ("implement", "evaluate goal"):
+        fm = {**fm, "history": append_history(fm, name, at=at)}
+    fm = update_quest(d, {"state": COMPLETED, "history": append_history(fm, COMPLETED, at=at)})
+    move_entry(quests_dir(root), d, fm)
+    write_log(root)
+    print(say(fm))
+
+
 def cmd_start_task(rest: list[str]) -> None:
     """A task, created and started in one call: the one-sentence change's whole way in."""
     p = argparse.ArgumentParser(prog="quest start-task")
@@ -1604,7 +1634,7 @@ def cmd_history(rest: list[str]) -> None:
     print(terminal_table(rows, HISTORY_HEADS) if rows else "Nothing completed.")
 
 
-GLOBAL = {"new": cmd_new, "start-task": cmd_start_task, "log": cmd_log, "history": cmd_history, "doctor": cmd_doctor, "init": cmd_init}
+GLOBAL = {"new": cmd_new, "start-task": cmd_start_task, "record-task": cmd_record_task, "log": cmd_log, "history": cmd_history, "doctor": cmd_doctor, "init": cmd_init}
 VERBS = {"show": cmd_show, "start": cmd_start, "defer": cmd_defer, "next": cmd_next, "accept": cmd_accept, "skip": cmd_skip, "abandon": cmd_abandon, "notify": cmd_notify}
 
 

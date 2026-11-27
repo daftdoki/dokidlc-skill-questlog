@@ -2014,3 +2014,33 @@ def test_accept_at_prototype_implement_needs_learned(tmp_path, monkeypatch, caps
     d = _at(qdir, qid); (d / "quest.md").write_text((d / "quest.md").read_text() + "\n## Learned\n\nWarm caches lie.\n")
     quest.main([qid, "accept"])
     assert _fm(_at(qdir, qid))["state"] == "completed"
+
+
+def _two_commits(tmp_path):
+    run = lambda *a: subprocess.run(["git", "-C", str(tmp_path), "-c", "user.email=t@t", "-c", "user.name=t", *a], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for n in ("a", "b"):
+        (tmp_path / n).write_text(n); run("add", n); run("commit", "-qm", n)
+    return run("rev-parse", "--short", "HEAD~1").stdout.strip(), run("rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def test_record_task_writes_a_completed_entry(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    a, b = _two_commits(tmp_path)
+    qdir = tmp_path / "docs" / "quests"
+    quest.main(["record-task", "Fixed the typo", "--commits", f"{a}..{b}", "--goal", "The usage line spells verb right"])
+    d, fm = quest.load_quests(qdir)[0]
+    assert d.parent.name == "completed" and fm["kind"] == "task" and fm["commits"] == f"{a}..{b}"
+    assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement", "evaluate goal", "completed"]
+    assert "## Goal\n\nThe usage line spells verb right\n" in (d / "quest.md").read_text()
+    assert f"{fm['id']} is completed. Commit the tracker" in capsys.readouterr().out
+
+
+def test_record_task_refuses_a_bad_range(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    a, _ = _two_commits(tmp_path)
+    for bad in (f"{a}..nosuchref", "nosuchref", f"{a}"):
+        with pytest.raises(SystemExit) as e:
+            quest.main(["record-task", "Fixed", "--commits", bad])
+        assert e.value.code == 2 and "A..B" in capsys.readouterr().err
+    assert not (tmp_path / "docs" / "quests" / "completed").exists()
