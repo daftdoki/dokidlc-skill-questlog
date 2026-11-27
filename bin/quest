@@ -103,14 +103,15 @@ KIND_SKIPS = {
 SHAPES = tuple(KIND_SKIPS)
 BRIEF, BRIEF_RECORD = "brief.md", "brief-review.md"       # a chore's one document, in place of goal.md and plan.md
 # A task has no reference to read: its state line is the whole instruction.
-TASK_SAY = {"implement": "Write the failing test and run it alone, so it fails for the right reason; write the least code that passes it; "
+TASK_SAY = {"implement": "Read the Goal in quest.md, or its Description. Write the failing test and run it alone, so it fails for the right reason; write the least code that passes it; "
                          "run the project's checks and its code review skill when it has one; commit. If the work grows past one sentence "
                          "of diff, tell the creator it is a chore: quest new \"Title\" --chore --from {id}. Then show the creator the commits and "
                          "the test that failed first and passes now, and ask: is it done? On their word, run: quest {id} accept",
             "evaluate goal": "Show the creator the commits and the test that failed first and passes now, and ask: is it done? "
                              "On their word, run: quest {id} accept"}
 PROTOTYPE_SAY = {"implement": "Build the throwaway on a branch named after the id and leave it unmerged, and commit. Write what was learned "
-                              "under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept",
+                              "under ## Learned in quest.md, one paragraph, show the creator the commits, and ask: is it done? On their word, "
+                              "run: quest {id} accept",
                  "evaluate goal": "Write what was learned under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept"}
 EXPLORE_SAY = "Explore with the creator as references/goal.md says, write goal.md, then run: quest {id} next"
 INTERVIEWS = ("define", "explore")               # how deep the goal interview goes for a quest; recorded as `interview:` at start
@@ -503,8 +504,6 @@ def say(fm: dict) -> str:
         return f"{qid} is in the backlog as an idea. Shape and start it with: quest {qid} start --task, --chore, or --quest"
     if fm.get("state") == BACKLOG:
         return f"{qid} is in the backlog as a {fm.get('kind', 'quest')}. Start it with: quest {qid} start"
-    if fm.get("state") == COMPLETED and fm.get("kind") == "task":
-        return f"{qid} is completed. Commit the tracker, {ROOT_NAME}, in one commit."
     return f"{qid} is {fm.get('state')}."
 
 
@@ -1271,6 +1270,18 @@ def last_pass_line(d: Path, s: State, fm: dict | None = None) -> str | None:
     return "last pass: " + ", ".join(parts)
 
 
+TRACKER_COMMIT = f"Commit the tracker, {ROOT_NAME}, in one commit."   # printed once, when a task completes
+PLACEHOLDERS = ("(what the creator wants to accomplish)", "(how we will know)")
+
+
+def give_goal_sections(d: Path) -> None:
+    """An idea being shaped gets the Goal and Done when it lacked, above its Description, for draft goal to fill."""
+    page = safe_write_path(d.parent, d / "quest.md")
+    fm, body = parse_page(page.read_text())
+    if not section_lines(body, "## Goal"):
+        page.write_text(render_page(fm, quest_body(*PLACEHOLDERS) + ("\n" + body.lstrip("\n") if body.strip() else "")))
+
+
 def update_quest(d: Path, changes: dict) -> dict:
     """Merge `changes` into the frontmatter; a None value in `changes` deletes that key. The body is kept."""
     page = safe_write_path(d.parent, d / "quest.md")
@@ -1329,6 +1340,8 @@ def cmd_start(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
         if fm.get("resume") or current(fm.get("history") or []) != BACKLOG or any(not e.get("skipped") and e.get("state") != BACKLOG for e in fm.get("history") or []):
             die(f"{fm['id']} has already started as a {fm.get('kind')}; start it without a shape")
         shape = shaped(fm, flags[kind_flag])
+        if fm.get("kind") == "idea":
+            give_goal_sections(d)
         if extra:
             shape[extras[extra][1]] = extras[extra][2]
         elif flags[kind_flag] == "quest":
@@ -1458,6 +1471,8 @@ def cmd_accept(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     if line:
         print(line)
     enter_next(root, d, fm, s)
+    if fm.get("kind") == "task" and s.name == "evaluate goal":
+        print(TRACKER_COMMIT)
 
 
 def accepted_steps(d: Path, fm: dict, nxt: str) -> dict:
@@ -1544,8 +1559,7 @@ def create_entry(title: str, kind: str, goal: str | None = None, done_when: str 
     if kind != "idea":
         fm.update(shaped(fm, kind, at))
     shaped_kind = kind != "idea"
-    body = quest_body(goal or "(what the creator wants to accomplish)" if shaped_kind else None,
-                      done_when or "(how we will know)" if shaped_kind else None, description)
+    body = quest_body(goal or PLACEHOLDERS[0] if shaped_kind else None, done_when or PLACEHOLDERS[1] if shaped_kind else None, description)
     if source:
         sd, sfm = source
         fm["from"] = sfm["id"]
@@ -1569,16 +1583,19 @@ def cmd_new(rest: list[str]) -> None:
     p.add_argument("--description", help="the creator's own words, kept as they were said")
     args = p.parse_args(rest)
     kind = next((k for k in SHAPES if getattr(args, k)), "idea")
+    if kind == "idea" and (args.goal or args.done_when):
+        die("an idea keeps no Goal or Done when: give a kind with --task, --chore, or --quest, or keep the words with --description", 2)
     _, _, fm = create_entry(args.title, kind, args.goal, args.done_when, args.description, args.source)
     print(say(fm))
 
 
-def resolves(root: Path, ref: str) -> bool:
-    """Whether git resolves `ref` to a commit in the project."""
+def resolved(root: Path, ref: str) -> str | None:
+    """The full sha git resolves `ref` to in the project, or None when it names no commit."""
     try:
-        return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture_output=True).returncode == 0
+        run = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture_output=True, text=True)
     except FileNotFoundError:
-        return False
+        return None
+    return run.stdout.strip() if run.returncode == 0 else None
 
 
 def cmd_record_task(rest: list[str]) -> None:
@@ -1590,9 +1607,10 @@ def cmd_record_task(rest: list[str]) -> None:
     args = p.parse_args(rest)
     root = project_root()
     start, sep, end = args.commits.partition("..")
-    if not (sep and start and end and resolves(root, start) and resolves(root, end)):
+    shas = [resolved(root, ref) for ref in (start, end)] if sep and start and end else [None]
+    if None in shas:
         die(f"--commits takes A..B, two commits git resolves in {root}: {args.commits}", 2)
-    root, d, fm = create_entry(args.title, "task", args.goal, extra={"commits": args.commits})
+    root, d, fm = create_entry(args.title, "task", args.goal, extra={"commits": "..".join(shas)})   # the shas, which hold after the next commit
     at = now_iso()
     for name in ("implement", "evaluate goal"):
         fm = {**fm, "history": append_history(fm, name, at=at)}
@@ -1600,6 +1618,7 @@ def cmd_record_task(rest: list[str]) -> None:
     move_entry(quests_dir(root), d, fm)
     write_log(root)
     print(say(fm))
+    print(TRACKER_COMMIT)
 
 
 def cmd_start_task(rest: list[str]) -> None:

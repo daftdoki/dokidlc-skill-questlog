@@ -78,8 +78,7 @@ is ticked, and run the review loop in `review-loop.md`.
 ## A task
 
 A task has no document and no reviewer. Its state line carries the
-instructions; follow it. Read the Goal in `quest.md`, or the Description
-of an idea started as a task.
+instructions; follow it.
 
 A prototype is a task started with `--prototype`: a throwaway built to
 learn, on the branch its state line names. `accept` refuses without the

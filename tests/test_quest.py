@@ -1546,10 +1546,11 @@ def test_task_runs_implement_then_evaluate_with_no_document_and_no_reviewer(tmp_
     qid = quest.load_quests(qdir)[0][1]["id"]; capsys.readouterr()
     quest.main([qid, "start"]); d = _at(qdir, qid)
     out = capsys.readouterr().out
-    assert f"{qid} is at implement. Write the failing test and run it alone, so it fails for the right reason" in out
+    assert f"{qid} is at implement. Read the Goal in quest.md, or its Description. Write the failing test and run it alone, so it fails for the right reason" in out
     assert "run the project's checks and its code review skill when it has one" in out and f"--chore --from {qid}" in out
     assert "document:" not in out and "reviewer:" not in out and "gate: agent" in out
     assert "guidance:" not in out and "skill:" not in out                        # the state line is the whole instruction
+    assert "Read the Goal in quest.md, or its Description" in out and f"and ask: is it done? On their word, run: quest {qid} accept" in out
     quest.main([qid, "next"])
     out = capsys.readouterr().out
     assert f"{qid} is at evaluate goal. Show the creator the commits and the test that failed first and passes now, and ask: is it done?" in out
@@ -1868,7 +1869,7 @@ def test_start_records_the_interview_depth_and_the_prototype(tmp_path, monkeypat
     out = capsys.readouterr().out; fm = _fm(_at(qdir, ids["C"]))
     assert fm["prototype"] is True and "interview" not in fm
     assert f"{ids['C']} is at implement. Build the throwaway on a branch named after the id and leave it unmerged, and commit." in out
-    assert f"under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {ids['C']} accept" in out
+    assert f"under ## Learned in quest.md, one paragraph, show the creator the commits, and ask: is it done? On their word, run: quest {ids['C']} accept" in out
 
 
 def test_readiness_gates_next_out_of_draft_goal(tmp_path, monkeypatch, capsys):
@@ -1971,6 +1972,14 @@ def test_capture_keeps_the_creators_words(tmp_path, monkeypatch, capsys):
     d = next(p for p, f in quest.load_quests(qdir) if f["title"] == "Fix")
     body = (d / "quest.md").read_text().split("---", 2)[2]
     assert body.index("## Goal") < body.index("## Done when") < body.index("## Description")
+    with pytest.raises(SystemExit) as e:                                          # an idea keeps no Goal, so --goal needs a kind
+        quest.main(["new", "Loose", "--goal", "G"])
+    assert e.value.code == 2 and "--description" in capsys.readouterr().err
+    quest.main(["new", "Warm idea", "--description", "warm it"])                  # shaping an idea gives it Goal and Done when to fill
+    qid = next(f["id"] for p, f in quest.load_quests(qdir) if f["title"] == "Warm idea")
+    quest.main([qid, "start", "--chore"])
+    body = (_at(qdir, qid) / "quest.md").read_text().split("---", 2)[2]
+    assert body.index("## Goal") < body.index("## Done when") < body.index("## Description") and "warm it" in body
 
 
 def test_start_task_creates_and_starts_in_one_call(tmp_path, monkeypatch, capsys):
@@ -1998,8 +2007,9 @@ def test_accept_at_task_implement_completes(tmp_path, monkeypatch, capsys):
     assert fm["state"] == "completed"
     assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement", "evaluate goal", "completed"]
     out = capsys.readouterr().out
-    assert f"{qid} is completed. Commit the tracker, docs/quests, in one commit." in out
+    assert f"{qid} is completed." in out and "Commit the tracker, docs/quests, in one commit." in out
     assert qid not in (qdir / "README.md").read_text()
+    quest.main([qid]); assert "Commit the tracker" not in capsys.readouterr().out   # shown once, when the task completes
 
 
 def test_accept_at_prototype_implement_needs_learned(tmp_path, monkeypatch, capsys):
@@ -2030,10 +2040,11 @@ def test_record_task_writes_a_completed_entry(tmp_path, monkeypatch, capsys):
     qdir = tmp_path / "docs" / "quests"
     quest.main(["record-task", "Fixed the typo", "--commits", f"{a}..{b}", "--goal", "The usage line spells verb right"])
     d, fm = quest.load_quests(qdir)[0]
-    assert d.parent.name == "completed" and fm["kind"] == "task" and fm["commits"] == f"{a}..{b}"
+    full = lambda r: subprocess.run(["git", "-C", str(tmp_path), "rev-parse", r], capture_output=True, text=True).stdout.strip()
+    assert d.parent.name == "completed" and fm["kind"] == "task" and fm["commits"] == f"{full(a)}..{full(b)}"   # the shas, not what was typed
     assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement", "evaluate goal", "completed"]
     assert "## Goal\n\nThe usage line spells verb right\n" in (d / "quest.md").read_text()
-    assert f"{fm['id']} is completed. Commit the tracker" in capsys.readouterr().out
+    assert "Commit the tracker" in capsys.readouterr().out
 
 
 def test_record_task_refuses_a_bad_range(tmp_path, monkeypatch, capsys):

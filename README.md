@@ -64,7 +64,7 @@ Talk to the agent. Every command prints one line saying where the quest is and w
 - "What's open?" The agent runs `quest log` and reads you the list.
 - "What have we completed?" `quest history`, the last ten newest first. `--all` adds abandoned ones. Completed work stays out of the log and out of the session until you ask.
 - "Note this down: discover the bridge over mDNS." `quest new "Discover the bridge over mDNS" --description "..."`. An idea is in the backlog with your words, and nothing else is asked.
-- "Fix the typo in the usage line." A change that fits one sentence is a task: the agent runs `quest start-task "Fix the typo in the usage line"`, makes the fix with its test, shows you the commits, and on your yes runs `quest 2609051012-k3 accept`, which completes it.
+- "Fix the typo in the usage line." A change that fits one sentence is a task: the agent runs `quest start-task "Fix the typo in the usage line"`, makes the fix with its test, shows you the commits, and on your yes runs `quest 2609051140-7m accept`, which completes it.
 - "I already fixed that in the last two commits." `quest record-task "Fix the typo" --commits HEAD~2..HEAD` records the work as a completed task.
 - "Open a quest for discovering the bridge over mDNS." The agent asks for the goal and how you'll know it is done, shows you `quest new "Discover the bridge over mDNS" --quest --goal "..." --done-when "..."`, and runs it. Say "chore" or "task" for the smaller sizes.
 - "Start the bridge idea." The agent asks at most three questions with a recommended answer each, and on your word runs `quest 2609051012-k3 start --chore`, or `--quest --explore` when you want to find what you do not know, or `--task --prototype` for a throwaway to learn from.
