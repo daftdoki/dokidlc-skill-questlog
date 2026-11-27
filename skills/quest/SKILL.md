@@ -18,11 +18,10 @@ that redirects into `docs/quests/` is denied.
 
 Two command shapes. `quest log`, `quest history`, `quest new`, `quest
 start-task`, `quest record-task`, `quest doctor`, and `quest init` stand
-alone. Everything about one quest puts
-its id first: `quest ID`, `quest ID start`, `quest ID next`, `quest ID
-accept`. Run `quest --help` for the list; every verb prints one state
-line that says where the quest is and what to do next, and that line is
-your next instruction.
+alone. Everything about one quest puts its id first: `quest ID`, `quest
+ID start`, `quest ID next`, `quest ID accept`. Run `quest --help` for
+the list; every verb prints one state line that says where the quest is
+and what to do next, and that line is your next instruction.
 
 ## Who does what
 
@@ -34,8 +33,9 @@ leaves every state but the three gates. It refuses at a gate.
 
 The creator's, run only when the creator asked for it in this
 conversation and after you have shown the exact command: `quest new`,
-`quest start-task`, `quest record-task`, `quest ID start`, `quest ID defer`, `quest ID accept`, `quest ID skip`,
-`quest ID abandon`, `quest init`. No permission rule prompts on them;
+`quest start-task`, `quest record-task`, `quest ID start`, `quest ID
+defer`, `quest ID accept`, `quest ID skip`, `quest ID abandon`, `quest
+init`. No permission rule prompts on them;
 this rule is what keeps them the creator's. `quest ID next
 --confirmed`, which leaves an agent gate whose loop stopped short, is
 run on the creator's word too.
