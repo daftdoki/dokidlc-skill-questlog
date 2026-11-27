@@ -128,6 +128,7 @@ Work is tracked as quests and chores under `docs/quests/`. Run `quest log` to se
 
 USAGE = """Usage:
   quest new "Title" [--task|--chore|--quest] [--goal TEXT] [--done-when TEXT] [--description TEXT] [--from ID]   capture an idea, or open a shaped entry; --description keeps the creator's words; --from cites an earlier entry
+  quest start-task "Title" [--goal TEXT] [--done-when TEXT]   open a task and start it at implement, in one call
   quest log                      what is open, one line each
   quest history [--all] [--limit N]   completed work, newest first; --all adds abandoned
   quest doctor [--fix] [--brief]  check the tracker; --fix migrates and repairs
@@ -144,7 +145,7 @@ USAGE = """Usage:
 
 States, in order: {states}
 An entry sits under docs/quests/active/, backlog/, completed/, or abandoned/; the verbs move it.
-init, new, start, defer, skip, accept, and abandon are run on the creator's word; next is the agent's.
+init, new, start-task, start, defer, skip, accept, and abandon are run on the creator's word; next is the agent's.
 """.format(states=", ".join(s.name for s in STATES))
 
 
@@ -1509,6 +1510,35 @@ def cmd_abandon(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
 # --- commands: quest VERB ------------------------------------------------------
 
 
+def create_entry(title: str, kind: str, goal: str | None = None, done_when: str | None = None, description: str | None = None,
+                 source_id: str | None = None, extra: dict | None = None) -> tuple[Path, Path, dict]:
+    """Write a new entry to the backlog and the log: (project root, entry dir, frontmatter). `extra` adds frontmatter keys."""
+    root = project_root()
+    check_format(root)
+    qdir = quests_dir(root)
+    qdir.mkdir(parents=True, exist_ok=True)
+    source = resolve(qdir, source_id) if source_id else None
+    safe_write_path(qdir, qdir / "README.md")      # refuse before creating anything if the log cannot be written
+    qid = new_id(existing_ids(qdir))
+    d = safe_write_path(qdir, qdir / BACKLOG / f"{qid}-{slugify(title)}")
+    d.mkdir(parents=True)
+    at = now_iso()
+    fm = {"id": qid, "title": title, "kind": kind, "state": BACKLOG, "history": [entry(at, BACKLOG)], **(extra or {})}
+    if kind != "idea":
+        fm.update(shaped(fm, kind, at))
+    shaped_kind = kind != "idea"
+    body = quest_body(goal or "(what the creator wants to accomplish)" if shaped_kind else None,
+                      done_when or "(how we will know)" if shaped_kind else None, description)
+    if source:
+        sd, sfm = source
+        fm["from"] = sfm["id"]
+        lesson = learned(sd)
+        body += f"\n## From\n\n{sfm['id']}, {sfm.get('title', '')}, {sfm.get('kind', '')} {sfm.get('state', '')}" + (f":\n\n{lesson}\n" if lesson else ".\n")
+    (d / "quest.md").write_text(render_page(fm, body))
+    write_log(root)
+    return root, d, fm
+
+
 def cmd_new(rest: list[str]) -> None:
     p = argparse.ArgumentParser(prog="quest new")
     p.add_argument("title")
@@ -1521,31 +1551,20 @@ def cmd_new(rest: list[str]) -> None:
     p.add_argument("--done-when", help="how we will know it is done")
     p.add_argument("--description", help="the creator's own words, kept as they were said")
     args = p.parse_args(rest)
-    root = project_root()
-    check_format(root)
-    qdir = quests_dir(root)
-    qdir.mkdir(parents=True, exist_ok=True)
     kind = next((k for k in SHAPES if getattr(args, k)), "idea")
-    source = resolve(qdir, args.source) if args.source else None
-    safe_write_path(qdir, qdir / "README.md")      # refuse before creating anything if the log cannot be written
-    qid = new_id(existing_ids(qdir))
-    d = safe_write_path(qdir, qdir / BACKLOG / f"{qid}-{slugify(args.title)}")
-    d.mkdir(parents=True)
-    at = now_iso()
-    fm = {"id": qid, "title": args.title, "kind": kind, "state": BACKLOG, "history": [entry(at, BACKLOG)]}
-    if kind != "idea":
-        fm.update(shaped(fm, kind, at))
-    shaped_kind = kind != "idea"
-    body = quest_body(args.goal or "(what the creator wants to accomplish)" if shaped_kind else None,
-                      args.done_when or "(how we will know)" if shaped_kind else None, args.description)
-    if source:
-        sd, sfm = source
-        fm["from"] = sfm["id"]
-        lesson = learned(sd)
-        body += f"\n## From\n\n{sfm['id']}, {sfm.get('title', '')}, {sfm.get('kind', '')} {sfm.get('state', '')}" + (f":\n\n{lesson}\n" if lesson else ".\n")
-    (d / "quest.md").write_text(render_page(fm, body))
-    write_log(root)
+    _, _, fm = create_entry(args.title, kind, args.goal, args.done_when, args.description, args.source)
     print(say(fm))
+
+
+def cmd_start_task(rest: list[str]) -> None:
+    """A task, created and started in one call: the one-sentence change's whole way in."""
+    p = argparse.ArgumentParser(prog="quest start-task")
+    p.add_argument("title")
+    p.add_argument("--goal", help="what the creator wants to accomplish")
+    p.add_argument("--done-when", help="how we will know it is done")
+    args = p.parse_args(rest)
+    root, d, fm = create_entry(args.title, "task", args.goal, args.done_when)
+    cmd_start(root, d, fm, [])
 
 
 def cmd_log(rest: list[str]) -> None:
@@ -1569,7 +1588,7 @@ def cmd_history(rest: list[str]) -> None:
     print(terminal_table(rows, HISTORY_HEADS) if rows else "Nothing completed.")
 
 
-GLOBAL = {"new": cmd_new, "log": cmd_log, "history": cmd_history, "doctor": cmd_doctor, "init": cmd_init}
+GLOBAL = {"new": cmd_new, "start-task": cmd_start_task, "log": cmd_log, "history": cmd_history, "doctor": cmd_doctor, "init": cmd_init}
 VERBS = {"show": cmd_show, "start": cmd_start, "defer": cmd_defer, "next": cmd_next, "accept": cmd_accept, "skip": cmd_skip, "abandon": cmd_abandon, "notify": cmd_notify}
 
 

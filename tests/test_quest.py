@@ -1968,3 +1968,16 @@ def test_capture_keeps_the_creators_words(tmp_path, monkeypatch, capsys):
     d = next(p for p, f in quest.load_quests(qdir) if f["title"] == "Fix")
     body = (d / "quest.md").read_text().split("---", 2)[2]
     assert body.index("## Goal") < body.index("## Done when") < body.index("## Description")
+
+
+def test_start_task_creates_and_starts_in_one_call(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    quest.main(["start-task", "Fix the typo", "--goal", "The usage line spells verb right"])
+    d, fm = quest.load_quests(qdir)[0]; qid = fm["id"]
+    assert fm["kind"] == "task" and fm["state"] == "implement" and d.parent.name == "active"
+    assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement"]
+    assert "## Goal\n\nThe usage line spells verb right\n" in (d / "quest.md").read_text()
+    out = capsys.readouterr().out
+    assert f"{qid} is at implement." in out and out.count(f"{qid} is ") == 1    # one state line, not new's and start's
+    assert "| task | implement | Fix the typo |" in (qdir / "README.md").read_text()
