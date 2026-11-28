@@ -116,7 +116,7 @@ the creator with its evidence:
 
 - A Blocking finding still open after the loop's last pass: the
   `last pass:` line.
-- A Deviation that touches a Done when item or a Success item: the
+- A Deviation that touches a Done when item: the
   Deviations from plan section.
 - A question the stage files do not answer and only the creator can: the
   numbered question, with a recommended answer.
