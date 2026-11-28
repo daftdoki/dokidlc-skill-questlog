@@ -87,7 +87,8 @@ STATES = (
     State("review implementation", None, True, "review-implement", "implement-review.md", "implement.md", "reviewing the implementation",
           "Run the review-implement loop into implement-review.md, then run: quest {id} next"),
     State("evaluate goal", None, False, "review-result", "result-review.md", "review.md", "evaluating the goal",
-          "Run the review-result loop into result-review.md, then ask the creator: is the goal met? On their word, run: quest {id} accept", creator=True),
+          "Tick each Done when item in quest.md with an indented Evidence: line under it, run the review-result loop into result-review.md, "
+          "then ask the creator: is the goal met? On their word, run: quest {id} accept", creator=True),
     State("release", None, False, None, None, "review.md", "releasing",
           "Do each item under ## Release in plan.md, tick it, then run: quest {id} next",
           applies=lambda d, fm: bool(release_items(d, fm)), absent="no Release items"),
@@ -105,14 +106,14 @@ BRIEF, BRIEF_RECORD = "brief.md", "brief-review.md"       # a chore's one docume
 # A task has no reference to read: its state line is the whole instruction.
 TASK_SAY = {"implement": "Read the Goal in quest.md, or its Description. Write the failing test and run it alone, so it fails for the right reason; write the least code that passes it; "
                          "run the project's checks and its code review skill when it has one; commit. If the work grows past one sentence "
-                         "of diff, tell the creator it is a chore: quest new \"Title\" --chore --from {id}. Then show the creator the commits and "
+                         "of diff, tell the creator it is a chore: quest new \"Title\" --chore --from {id}. Tick the Done when item in quest.md and write an indented Evidence: line under it, the commit or the test. Then show the creator the commits and "
                          "the test that failed first and passes now, and ask: is it done? On their word, run: quest {id} accept",
-            "evaluate goal": "Show the creator the commits and the test that failed first and passes now, and ask: is it done? "
+            "evaluate goal": "Tick the Done when item in quest.md and write an indented Evidence: line under it. Show the creator the commits and the test that failed first and passes now, and ask: is it done? "
                              "On their word, run: quest {id} accept"}
 PROTOTYPE_SAY = {"implement": "Build the throwaway on a branch named after the id and leave it unmerged, and commit. Write what was learned "
-                              "under ## Learned in quest.md, one paragraph, show the creator the commits, and ask: is it done? On their word, "
+                              "under ## Learned in quest.md, one paragraph, tick the Done when item in quest.md and write an indented Evidence: line under it, which can name the paragraph, show the creator the commits, and ask: is it done? On their word, "
                               "run: quest {id} accept",
-                 "evaluate goal": "Write what was learned under ## Learned in quest.md, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept"}
+                 "evaluate goal": "Write what was learned under ## Learned in quest.md, tick the Done when item in quest.md and write an indented Evidence: line under it, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept"}
 EXPLORE_SAY = "Explore with the creator as references/goal.md says, write goal.md, then run: quest {id} next"
 INTERVIEWS = ("define", "explore")               # how deep the goal interview goes for a quest; recorded as `interview:` at start
 LEARNED = "## Learned"                           # the paragraph a prototype's evaluate goal needs in quest.md
@@ -545,11 +546,23 @@ def state_cell(fm: dict) -> str:
     return f"{state}, resume at {fm['resume']}" if state == BACKLOG and fm.get("resume") else state
 
 
+def progress_cell(d: Path, fm: dict) -> str:
+    """`steps 3/7, done when 1/8`: each list's ticked and total, for the lists the entry has; `quest log` prints it, the generated log does not."""
+    parts = []
+    steps = checklist(checklist_text(d, fm)) if fm.get("kind") != "idea" else []
+    if steps:
+        parts.append(f"steps {ticked(steps)}/{len(steps)}")
+    done = done_when_items(d)
+    if done:
+        parts.append(f"done when {sum(1 for it in done if it.ticked)}/{len(done)}")
+    return ", ".join(parts)
+
+
 def log_rows(quests: list[tuple[Path, dict]]) -> list[tuple[str, ...]]:
-    """(id, directory, kind, state, title) for open entries, newest first."""
+    """(id, directory, kind, state, progress, title) for open entries, newest first."""
     rows = [(d, fm) for d, fm in quests if fm.get("state") == BACKLOG or fm.get("state") in BY_NAME]
     rows.sort(key=lambda r: str(r[1]["id"]), reverse=True)
-    return [table_row(d, fm, state_cell(fm)) for d, fm in rows]
+    return [table_row(d, fm, state_cell(fm), progress_cell(d, fm)) for d, fm in rows]
 
 
 def history_rows(quests: list[tuple[Path, dict]], include_abandoned: bool = False, limit: int = HISTORY_LIMIT) -> list[tuple[str, ...]]:
@@ -574,7 +587,7 @@ def log_lines(quests: list[tuple[Path, dict]]) -> list[str]:
     """Markdown table rows, one per open entry. The id links to the directory. A pipe in a title is escaped."""
     def cell(title: str) -> str:
         return " ".join(title.split()).replace("|", "\\|")   # one line, pipes escaped
-    return [f"| [{qid}]({link}) | {kind} | {state} | {cell(title)} |" for qid, link, kind, state, title in log_rows(quests)]
+    return [f"| [{qid}]({link}) | {kind} | {state} | {cell(title)} |" for qid, link, kind, state, _, title in log_rows(quests)]   # no progress: a tick rewrites no log
 
 
 LOG_TABLE_HEAD = "| Id | Kind | State | Title |\n|---|---|---|---|"
@@ -586,7 +599,7 @@ def render_log(quests: list[tuple[Path, dict]], commit: str, now: datetime | Non
     return f"{GENERATED_HEAD}\n{header_line(commit, now)}\n\nOpen quests and chores, newest first. Generated; do not edit by hand.\n\n{body}\n"
 
 
-LOG_HEADS = ("Id", "Kind", "State", "Title")
+LOG_HEADS = ("Id", "Kind", "State", "Progress", "Title")
 HISTORY_HEADS = ("Id", "Kind", "State", "Finished", "Title")
 
 
@@ -1243,6 +1256,9 @@ def print_guidance(fm: dict, root: Path, d: Path) -> None:
     steps = checklist_state(fm, text)
     if steps:
         print(f"checklist: {steps[0]} of {steps[1]} ticked" + (f", {steps[2]} changed since accepted" if steps[2] else ""))
+    done = done_when_items(d)
+    if done:
+        print(f"done when: {sum(1 for it in done if it.ticked)} of {len(done)} ticked")
     if s.name == "release":
         items = checklist(text, RELEASE_HEADING)
         print(f"release: {ticked(items)} of {len(items)} ticked")
@@ -1547,6 +1563,18 @@ def check_done_when(d: Path, fm: dict, verb: str, confirmed: bool) -> dict:
     return {}
 
 
+def done_when_refusal(d: Path, fm: dict) -> str | None:
+    """Why the result gate refuses: Done when items unticked, or ticked with no Evidence line; None when every item is ticked with evidence."""
+    items = done_when_items(d)
+    unticked = [str(it.number or n) for n, it in enumerate(items, 1) if not it.ticked]
+    bare = [str(it.number or n) for n, it in enumerate(items, 1) if it.ticked and not it.evidence]
+    if not items:
+        return "done when: quest.md lists no items"
+    what = "; ".join(x for x in (f"item{'s' if len(unticked) > 1 else ''} {', '.join(unticked)} unticked" if unticked else "",
+                                 f"item{'s' if len(bare) > 1 else ''} {', '.join(bare)} {'have' if len(bare) > 1 else 'has'} no Evidence line" if bare else "") if x)
+    return f"done when: {what}\ntick each item in quest.md and write an indented Evidence: line under it, then run: quest {fm['id']} accept" if what else None
+
+
 def goal_gate_record(d: Path, fm: dict, s: State) -> dict:
     """Leaving review goal records the Done when items; a list with no items refuses."""
     if s.name != "review goal":
@@ -1572,6 +1600,9 @@ def cmd_accept(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     if s.name == "evaluate goal" and fm.get("prototype") and not learned(d):
         die(f"{fm['id']} is a prototype; write what was learned under {LEARNED} in quest.md before the creator accepts")
     refuse_early_release(s, fm, checklist_text(d, fm))
+    refusal = done_when_refusal(d, fm) if s.name == "evaluate goal" else None
+    if refusal:
+        stop(fm, refusal)
     line = last_pass_line(d, s, fm)
     if line:
         print(line)

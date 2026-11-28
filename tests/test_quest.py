@@ -204,10 +204,28 @@ def _fm(d):
     return quest.parse_page((d / "quest.md").read_text())[0]
 
 
+def _tick_done_when(d):
+    """Tick every Done when item in the entry's quest.md and write an Evidence line under it, as the agent does before the result gate."""
+    page = d / "quest.md"
+    fm, body = quest.parse_page(page.read_text())
+    items = quest.checklist_items(body, quest.DONE_HEADING)
+    for it in items:
+        it.ticked, it.evidence = True, it.evidence or "the test suite passes"
+    lines = quest.section_lines(body, quest.DONE_HEADING)
+    if lines is not None:
+        head, _, tail = body.partition(quest.DONE_HEADING + "\n")
+        rest = tail[len("\n".join(lines)):]
+        body = head + quest.DONE_HEADING + "\n\n" + quest.render_items(items) + ("\n" + rest.lstrip("\n") if rest.strip() else "")
+    page.write_text(quest.render_page(fm, body))
+
+
 def _go(d, qid, n=1):
-    """Leave the current state n times with the verb its gate takes: accept at a creator gate, next elsewhere."""
+    """Leave the current state n times with the verb its gate takes: accept at a creator gate, next elsewhere; the Done when is ticked before
+    the result gate."""
     for _ in range(n):
         s = quest.state_of(_fm(d))
+        if s and s.name == "evaluate goal":
+            _tick_done_when(d)
         quest.main([qid, "accept" if s and s.creator else "next"])
 
 
@@ -258,7 +276,7 @@ def test_full_quest_lifecycle(tmp_path, monkeypatch):
             (d / files[expected]).write_text(f"# {expected}\n")
     with pytest.raises(SystemExit):          # evaluate goal is a creator gate
         quest.main([qid, "next"])
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     d = _at(qdir, qid)
     fm = _fm(d)
     assert d.parent == qdir / "completed"
@@ -362,7 +380,7 @@ def test_next_refuses_unconverged_verdict_until_confirmed(tmp_path, monkeypatch,
     quest.main([qid, "next", "--confirmed"])
     assert _fm(d)["state"] == "evaluate goal"
     (d / "result-review.md").write_text("# Review record: result\n\n## Pass 1\n\nVerdict: another pass\n"); capsys.readouterr()
-    quest.main([qid, "accept"])                                   # the creator's word is not gated on the verdict
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])                                   # the creator's word is not gated on the verdict
     assert "last pass:" in capsys.readouterr().out
     assert _fm(_at(qdir, qid))["state"] == "completed"
     with pytest.raises(SystemExit) as e:
@@ -386,7 +404,7 @@ def test_next_writes_the_page_before_it_moves(tmp_path, monkeypatch):
         events.append("move")
         return real_move(*a, **k)
     monkeypatch.setattr(quest, "update_quest", writing); monkeypatch.setattr(quest, "move_entry", moving)
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     assert events == ["write", "move"]                           # the page is the truth and the directory follows it
     assert not d.exists()
     d = _at(qdir, qid)
@@ -463,7 +481,7 @@ def test_say_lines():
         "review plan": "Run the review-plan loop into plan-review.md, then run: quest 2609040000-aa next",
         "implement": "Build in the order plan.md lists, then run: quest 2609040000-aa next",
         "review implementation": "Run the review-implement loop into implement-review.md, then run: quest 2609040000-aa next",
-        "evaluate goal": "Run the review-result loop into result-review.md, then ask the creator: is the goal met? On their word, run: quest 2609040000-aa accept",
+        "evaluate goal": "Tick each Done when item in quest.md with an indented Evidence: line under it, run the review-result loop into result-review.md, then ask the creator: is the goal met? On their word, run: quest 2609040000-aa accept",
     }
     for name, tail in expected.items():
         assert quest.say({**fm, "state": name}) == f"2609040000-aa is at {name}. {tail}", name
@@ -634,7 +652,7 @@ def test_next_prints_iirc_nudge_after_a_document_state(tmp_path, monkeypatch, ca
 def test_terminal_table_aligns():
     rows = [("2609041432-bb", "d", "quest", "research", "New active"), ("2609011000-aa", "d", "chore", "backlog", "Old")]
     out = quest.terminal_table(rows).splitlines()
-    assert out[0].startswith("Id             Kind   State     Title")
+    assert out[0].split() == ["Id", "Kind", "State", "Progress", "Title"]
     assert out[2].startswith("2609041432-bb  quest  research  New active")
 
 
@@ -739,7 +757,7 @@ def test_next_prints_state_line(tmp_path, capsys, monkeypatch):
     quest.main([qid, "next"])
     assert "is at implement. Build in the order plan.md lists" in capsys.readouterr().out
     quest.main([qid, "next"]); quest.main([qid, "next"]); capsys.readouterr()
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     assert f"{qid} is completed." in capsys.readouterr().out
 
 
@@ -1100,7 +1118,7 @@ def test_verbs_move_the_directory(tmp_path, monkeypatch, capsys):
     (d / "plan.md").write_text("# Plan\n")
     _go(d, qid, 4)
     assert _at(qdir, qid) == d                                   # a state change inside active/ moves nothing
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     assert not d.exists() and _at(qdir, qid).parent == qdir / "completed"
     assert f"| [{qid}]" not in (qdir / "README.md").read_text()
     # a finished entry cannot be abandoned, so a second chore carries that leg
@@ -1553,11 +1571,11 @@ def test_task_runs_implement_then_evaluate_with_no_document_and_no_reviewer(tmp_
     assert "Read the Goal in quest.md, or its Description" in out and f"and ask: is it done? On their word, run: quest {qid} accept" in out
     quest.main([qid, "next"])
     out = capsys.readouterr().out
-    assert f"{qid} is at evaluate goal. Show the creator the commits and the test that failed first and passes now, and ask: is it done?" in out
+    assert f"{qid} is at evaluate goal. Tick the Done when item in quest.md and write an indented Evidence: line under it. Show the creator the commits and the test that failed first and passes now, and ask: is it done?" in out
     assert "reviewer:" not in out and "record:" not in out and "gate: creator" in out and "guidance:" not in out and "skill:" not in out
     (d / "result-review.md").write_text("# Review record: result\n\n## Pass 1\n\nVerdict: another pass\n")
     quest.main([qid]); assert "last pass:" not in capsys.readouterr().out          # a task reads no record
-    quest.main([qid, "accept"])
+    _tick_done_when(d); quest.main([qid, "accept"])
     fm = _fm(_at(qdir, qid))
     assert fm["state"] == "completed" and [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement", "evaluate goal", "completed"]
     assert sorted(p.name for p in _at(qdir, qid).iterdir()) == ["quest.md", "result-review.md"]
@@ -1618,7 +1636,7 @@ def test_a_fenced_heading_is_not_a_section():
 
 def test_accept_prints_the_release_section(tmp_path, monkeypatch, capsys):
     qdir, d, qid = _brief_chore_at_evaluate_goal(tmp_path, monkeypatch, capsys, RELEASE_TEXT)
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     out = capsys.readouterr().out; d = _at(qdir, qid)
     assert _fm(d)["state"] == "release" and d.parent == qdir / "active"
     assert f"{qid} is at release. Do each item under ## Release in brief.md, tick it, then run: quest {qid} next" in out
@@ -1627,7 +1645,7 @@ def test_accept_prints_the_release_section(tmp_path, monkeypatch, capsys):
 
 def test_release_waits_for_every_item(tmp_path, monkeypatch, capsys):
     qdir, d, qid = _brief_chore_at_evaluate_goal(tmp_path, monkeypatch, capsys, RELEASE_TEXT)
-    quest.main([qid, "accept"]); d = _at(qdir, qid); capsys.readouterr()
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"]); d = _at(qdir, qid); capsys.readouterr()
     with pytest.raises(SystemExit) as e:
         quest.main([qid, "next"])
     assert e.value.code == 1 and "release: 1 of 1 items unticked" in capsys.readouterr().err and _fm(d)["state"] == "release"
@@ -1636,7 +1654,7 @@ def test_release_waits_for_every_item(tmp_path, monkeypatch, capsys):
     quest.main([qid, "next"])
     assert _fm(_at(qdir, qid))["state"] == "completed"
     qdir2, d2, qid2 = _brief_chore_at_evaluate_goal(tmp_path / "second", monkeypatch, capsys, RELEASE_TEXT)
-    quest.main([qid2, "accept"]); quest.main([qid2, "next", "--confirmed"])         # the creator drops an item
+    _tick_done_when(d2); quest.main([qid2, "accept"]); quest.main([qid2, "next", "--confirmed"])         # the creator drops an item
     assert _fm(_at(qdir2, qid2))["state"] == "completed"
 
 
@@ -1653,7 +1671,7 @@ def test_implement_refuses_a_ticked_release_item(tmp_path, monkeypatch, capsys):
 
 def test_show_at_release_prints_the_section_and_survives_a_missing_document(tmp_path, monkeypatch, capsys):
     qdir, d, qid = _brief_chore_at_evaluate_goal(tmp_path, monkeypatch, capsys, RELEASE_TEXT)
-    quest.main([qid, "accept"]); d = _at(qdir, qid); capsys.readouterr()
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"]); d = _at(qdir, qid); capsys.readouterr()
     quest.main([qid])
     assert "- [ ] 1. Pin the plugin in the marketplace." in capsys.readouterr().out
     (d / "brief.md").unlink()
@@ -1680,7 +1698,7 @@ def test_a_release_item_ticked_before_accept_is_refused_at_every_state(tmp_path,
 
 def test_next_at_release_refuses_without_the_document(tmp_path, monkeypatch, capsys):
     qdir, d, qid = _brief_chore_at_evaluate_goal(tmp_path, monkeypatch, capsys, RELEASE_TEXT)
-    quest.main([qid, "accept"]); d = _at(qdir, qid); (d / "brief.md").unlink(); capsys.readouterr()
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"]); d = _at(qdir, qid); (d / "brief.md").unlink(); capsys.readouterr()
     with pytest.raises(SystemExit):
         quest.main([qid, "next"])
     assert "brief.md does not exist" in capsys.readouterr().err and _fm(d)["state"] == "release"
@@ -1688,7 +1706,7 @@ def test_next_at_release_refuses_without_the_document(tmp_path, monkeypatch, cap
 
 def test_entry_without_release_completes_on_accept(tmp_path, monkeypatch, capsys):
     qdir, d, qid = _brief_chore_at_evaluate_goal(tmp_path, monkeypatch, capsys, BRIEF_TEXT)
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     fm = _fm(_at(qdir, qid))
     assert fm["state"] == "completed"
     assert [(e["state"], e.get("note")) for e in fm["history"] if e.get("skipped")][-1] == ("release", "no Release items")
@@ -1708,7 +1726,7 @@ def test_release_applies_only_with_release_items_on_every_path(tmp_path, monkeyp
 def test_release_section_of_prose_alone_completes_on_accept(tmp_path, monkeypatch, capsys):
     text = BRIEF_TEXT.replace("## Out of scope", "## Release\n\nNothing to publish.\n\n## Out of scope")
     qdir, d, qid = _brief_chore_at_evaluate_goal(tmp_path, monkeypatch, capsys, text)
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     fm = _fm(_at(qdir, qid))
     assert fm["state"] == "completed" and [e.get("note") for e in fm["history"] if e["state"] == "release"] == ["no Release items"]
 
@@ -1718,7 +1736,7 @@ def test_task_completes_on_accept(tmp_path, monkeypatch, capsys):
     quest.main(["new", "Fix the typo", "--task"])
     qdir = tmp_path / "docs" / "quests"
     qid = quest.load_quests(qdir)[0][1]["id"]
-    quest.main([qid, "start"]); quest.main([qid, "next"]); quest.main([qid, "accept"])
+    quest.main([qid, "start"]); quest.main([qid, "next"]); _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     fm = _fm(_at(qdir, qid))
     assert fm["state"] == "completed" and "release" in quest.KIND_SKIPS["task"]
     assert [e.get("note") for e in fm["history"] if e["state"] == "release"] == ["task"]      # skipped by its kind, once
@@ -1758,7 +1776,7 @@ def test_chore_writes_one_brief_and_ticks_its_checklist(tmp_path, monkeypatch, c
     quest.main([qid, "next"])
     out = capsys.readouterr().out
     assert _fm(d)["state"] == "review implementation" and "checklist: 2 of 2 ticked" in out and "changed" not in out
-    quest.main([qid, "next"]); quest.main([qid, "accept"])
+    quest.main([qid, "next"]); _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     fm = _fm(_at(qdir, qid))
     assert fm["state"] == "completed" and [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "draft goal", "review goal", "implement", "review implementation", "evaluate goal", "completed"]
 
@@ -1869,7 +1887,7 @@ def test_start_records_the_interview_depth_and_the_prototype(tmp_path, monkeypat
     out = capsys.readouterr().out; fm = _fm(_at(qdir, ids["C"]))
     assert fm["prototype"] is True and "interview" not in fm
     assert f"{ids['C']} is at implement. Build the throwaway on a branch named after the id and leave it unmerged, and commit." in out
-    assert f"under ## Learned in quest.md, one paragraph, show the creator the commits, and ask: is it done? On their word, run: quest {ids['C']} accept" in out
+    assert f"under ## Learned in quest.md, one paragraph, tick the Done when item in quest.md and write an indented Evidence: line under it, which can name the paragraph, show the creator the commits, and ask: is it done? On their word, run: quest {ids['C']} accept" in out
 
 
 def test_readiness_gates_next_out_of_draft_goal(tmp_path, monkeypatch, capsys):
@@ -1908,7 +1926,7 @@ def test_prototype_needs_a_learned_paragraph_and_from_copies_it(tmp_path, monkey
     assert e.value.code == 1 and "is a prototype; write what was learned under ## Learned" in capsys.readouterr().err
     page = d / "quest.md"
     page.write_text(page.read_text().rstrip("\n") + "\n\n## Learned\n\nThe lookup is cheap; the cache buys nothing.\n")
-    quest.main([qid, "accept"])
+    _tick_done_when(d); quest.main([qid, "accept"])
     assert _fm(_at(qdir, qid))["state"] == "completed"
     quest.main(["new", "Cache the lookup", "--chore", "--from", qid[:6]]); capsys.readouterr()
     nd, nfm = next((dd, f) for dd, f in quest.load_quests(qdir) if f["title"] == "Cache the lookup")
@@ -2002,7 +2020,7 @@ def test_accept_at_task_implement_completes(tmp_path, monkeypatch, capsys):
     qid = quest.load_quests(qdir)[0][1]["id"]
     out = capsys.readouterr().out
     assert f"and ask: is it done? On their word, run: quest {qid} accept" in out    # implement ends on the creator's word
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     fm = _fm(_at(qdir, qid))
     assert fm["state"] == "completed"
     assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement", "evaluate goal", "completed"]
@@ -2022,7 +2040,7 @@ def test_accept_at_prototype_implement_needs_learned(tmp_path, monkeypatch, caps
         quest.main([qid, "accept"])
     assert "write what was learned under ## Learned" in capsys.readouterr().err
     d = _at(qdir, qid); (d / "quest.md").write_text((d / "quest.md").read_text() + "\n## Learned\n\nWarm caches lie.\n")
-    quest.main([qid, "accept"])
+    _tick_done_when(_at(qdir, qid)); quest.main([qid, "accept"])
     assert _fm(_at(qdir, qid))["state"] == "completed"
 
 
@@ -2152,3 +2170,40 @@ def test_changed_item_stops_until_confirmed(tmp_path, monkeypatch, capsys):
         assert f"quest {qid} accept --confirmed" in capsys.readouterr().err
     quest.main([qid, "accept", "--confirmed"])
     assert _fm(_at(qdir, qid))["done_when"] == ["it works well", "it ships today"]
+
+
+def test_result_gate_needs_ticks_and_evidence(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    quest.main(["start-task", "Fix the typo"])
+    qid = quest.load_quests(qdir)[0][1]["id"]; page = _at(qdir, qid) / "quest.md"; capsys.readouterr()
+    with pytest.raises(SystemExit):                                               # a task's accept from implement takes the result gate
+        quest.main([qid, "accept"])
+    assert "done when: item 1 unticked" in capsys.readouterr().err
+    page.write_text(page.read_text().replace("- [ ] 1. Fix the typo", "- [x] 1. Fix the typo"))
+    with pytest.raises(SystemExit):
+        quest.main([qid, "accept"])
+    assert "done when: item 1 has no Evidence line" in capsys.readouterr().err
+    assert _fm(_at(qdir, qid))["state"] == "implement"
+    with pytest.raises(SystemExit):                                               # --confirmed does not pass the result gate
+        quest.main([qid, "accept", "--confirmed"])
+    page.write_text(page.read_text().replace("- [x] 1. Fix the typo\n", "- [x] 1. Fix the typo\n  Evidence: test_usage passes at abc123\n"))
+    quest.main([qid, "accept"])
+    assert _fm(_at(qdir, qid))["state"] == "completed"
+
+
+def test_log_shows_progress(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    qdir_, d, qid = _brief_chore_at_implement(tmp_path, monkeypatch, BRIEF_TEXT)   # first: _fresh reads the first entry
+    quest.main(["start-task", "Fix the typo"])
+    quest.main(["new", "Idea"])
+    page = d / "brief.md"; page.write_text(page.read_text().replace("- [ ] 1.", "- [x] 1.", 1)); capsys.readouterr()
+    quest.main(["log"])
+    out = capsys.readouterr().out.splitlines()
+    row = lambda title: next(l for l in out if l.rstrip().endswith(title))
+    assert "done when 0/1" in row("Fix the typo") and "steps" not in row("Fix the typo")
+    assert "steps 1/" in row("Fix") and ", done when 0/1" in row("Fix")
+    assert "steps" not in row("Idea") and "done when" not in row("Idea")
+    assert "Progress" not in (qdir / "README.md").read_text()                     # a tick rewrites no log, so the generated log carries none
+    quest.main([qid]); assert "done when: 0 of 1 ticked" in capsys.readouterr().out
