@@ -147,7 +147,7 @@ USAGE = """Usage:
   quest ID notify [TEXT]         the state line, and a desktop notification where the platform has one
   quest ID defer                 back to the backlog; the state is kept
   quest ID next [--confirmed]    the current state is done; enter the next one; refuses at a creator gate
-  quest ID accept                the creator's word at review goal, review design, and evaluate goal; evaluate goal enters release when the document has Release items; closes a task from implement
+  quest ID accept [--confirmed]  the creator's word at review goal, review design, and evaluate goal; evaluate goal enters release when the document has Release items; closes a task from implement
   quest ID skip                  skip the current state; research and design take their review with them
   quest ID abandon "reason"      terminal; files stay, the entry leaves the log
 
@@ -1428,6 +1428,7 @@ def cmd_next(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     s = require_at_state(fm)
     if s.creator:
         die(f"{fm['id']} is at {s.name}, a creator gate; on the creator's word run: quest {fm['id']} accept")
+    record = check_done_when(d, fm, "next", bool(rest))
     file = file_for(s, fm)
     if file and not (d / file).is_file():
         die(f"{d.name}/{file} does not exist yet")
@@ -1450,7 +1451,7 @@ def cmd_next(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
         detail = f"{line}\n" if line else ""
         if verdict and not verdict.lower().startswith("converged"):
             stop(fm, f"last verdict: {verdict}\n{detail}the loop stopped short; put the open findings to the creator, then run: quest {fm['id']} next --confirmed")
-    enter_next(root, d, fm, s)
+    enter_next(root, d, fm, s, record)
 
 
 def learned(d: Path) -> str | None:
@@ -1503,10 +1504,65 @@ def refuse_early_release(s: State, fm: dict, text: str) -> None:
             f"Tell the creator which item ran; on their word, untick it, write it under Deviations from plan, then run: quest {fm['id']} {'accept' if s.creator else 'next'}")
 
 
+def done_when_items(d: Path) -> list[Item]:
+    """The items under `## Done when` in the entry's quest.md."""
+    page = d / "quest.md"
+    return checklist_items(page.read_text(), DONE_HEADING) if page.is_file() else []
+
+
+def done_when_change(d: Path, fm: dict) -> tuple[list[str], list[str]] | None:
+    """(was, now) when the Done when differs from the items recorded at the goal gate; None before recording or when they agree."""
+    recorded = fm.get("done_when")
+    if recorded is None:
+        return None
+    now = [it.words for it in done_when_items(d)]
+    return (list(recorded), now) if now != list(recorded) else None
+
+
+def deviations_file(d: Path, fm: dict) -> str:
+    """Where a changed Done when is written: the implement document when it exists, then goal.md, then quest.md."""
+    for name in (document_for(BY_NAME["implement"], fm), "goal.md"):
+        if name and (d / name).is_file():
+            return name
+    return "quest.md"
+
+
+def change_lines(change: tuple[list[str], list[str]]) -> str:
+    was, now = change
+    listing = lambda items: "\n".join(f"  {n}. {t}" for n, t in enumerate(items, 1)) or "  (none)"
+    return f"was:\n{listing(was)}\nnow:\n{listing(now)}"
+
+
+def check_done_when(d: Path, fm: dict, verb: str, confirmed: bool) -> dict:
+    """Stop on a Done when changed since the goal gate; with the creator's --confirmed, print the change and return it to record."""
+    change = done_when_change(d, fm)
+    if not change:
+        return {}
+    clear = "accept" if verb == "skip" else verb
+    if confirmed and verb != "skip":
+        print(f"done when: the creator's word records the changed items\n{change_lines(change)}")
+        return {"done_when": change[1]}
+    stop(fm, f"done when: the items changed since the goal gate\n{change_lines(change)}\nwrite the change under Deviations from plan in "
+             f"{deviations_file(d, fm)}, then on the creator's word run: quest {fm['id']} {clear} --confirmed")
+    return {}
+
+
+def goal_gate_record(d: Path, fm: dict, s: State) -> dict:
+    """Leaving review goal records the Done when items; a list with no items refuses."""
+    if s.name != "review goal":
+        return {}
+    items = done_when_items(d)
+    if not items:
+        die(f"{fm['id']}: quest.md lists no Done when items; write them as - [ ] lines, then run again")
+    return {"done_when": [it.words for it in items]}
+
+
 def cmd_accept(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     """The creator's word at a creator gate. The verdict is printed and not enforced: the creator decides."""
-    no_args(rest, "accept")
+    if rest not in ([], ["--confirmed"]):
+        die(f"accept takes --confirmed or nothing: {' '.join(rest)}", 2)
     s = require_at_state(fm)
+    record = check_done_when(d, fm, "accept", bool(rest))
     if fm.get("kind") == "task" and s.name == "implement":
         # a task closes from implement in one call: evaluate goal is passed through on the same word of the creator
         history, mid = advance(d, fm, s.name)
@@ -1519,7 +1575,8 @@ def cmd_accept(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     line = last_pass_line(d, s, fm)
     if line:
         print(line)
-    enter_next(root, d, fm, s)
+    record = {**record, **goal_gate_record(d, fm, s)}
+    enter_next(root, d, fm, s, record)
     if fm.get("kind") == "task" and s.name == "evaluate goal":
         print(TRACKER_COMMIT)
 
@@ -1543,12 +1600,12 @@ def advance(d: Path, fm: dict, name: str, at: str | None = None) -> tuple[list[d
     return history, nxt
 
 
-def enter_next(root: Path, d: Path, fm: dict, s: State) -> None:
+def enter_next(root: Path, d: Path, fm: dict, s: State, record: dict | None = None) -> None:
     history, nxt = advance(d, fm, s.name)
     fm = {**fm, "history": history}
     # the page is written first and the directory follows it: an interruption between the two leaves a page whose
     # state names one bucket while it sits in another, which the doctor's placement row names and --fix moves
-    fm = update_quest(d, {"state": nxt, "history": append_history(fm, nxt), **accepted_steps(d, fm, nxt)})
+    fm = update_quest(d, {"state": nxt, "history": append_history(fm, nxt), **accepted_steps(d, fm, nxt), **(record or {})})
     d = move_entry(quests_dir(root), d, fm)
     write_log(root)
     print(say(fm))
@@ -1564,13 +1621,15 @@ def cmd_skip(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     s = require_at_state(fm)
     if not s.skippable:
         die(f"{s.name} cannot be skipped")
+    check_done_when(d, fm, "skip", False)
+    record = goal_gate_record(d, fm, s)
     at = now_iso()
     history = append_history(fm, s.name, skipped=True, at=at)
     if s.name in REVIEW_OF:
         history = append_history({"history": history}, REVIEW_OF[s.name], skipped=True, at=at)
     history, nxt = advance(d, {**fm, "history": history}, s.name, at)
     history = append_history({"history": history}, nxt, at=at)
-    fm = update_quest(d, {"state": nxt, "history": history, **accepted_steps(d, {**fm, "history": history}, nxt)})
+    fm = update_quest(d, {"state": nxt, "history": history, **accepted_steps(d, {**fm, "history": history}, nxt), **record})
     move_entry(quests_dir(root), d, fm)
     write_log(root)
     print(say(fm))

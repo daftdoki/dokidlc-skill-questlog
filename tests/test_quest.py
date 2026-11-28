@@ -189,7 +189,7 @@ def _fresh(tmp_path, monkeypatch, title="Build", chore=False, brief=False):
     """A quest; with chore=True a chore opened before the brief, which skips research and design and still writes goal.md and plan.md;
     with brief=True a chore that writes brief.md."""
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
-    quest.main(["new", title, "--chore" if chore or brief else "--quest"])
+    quest.main(["new", title, "--chore" if chore or brief else "--quest", "--done-when", "it works"])
     qdir = tmp_path / "docs" / "quests"
     d, fm = quest.load_quests(qdir)[0]
     if chore:
@@ -262,7 +262,7 @@ def test_full_quest_lifecycle(tmp_path, monkeypatch):
     d = _at(qdir, qid)
     fm = _fm(d)
     assert d.parent == qdir / "completed"
-    assert fm["state"] == "completed" and len(fm["history"]) == 14 and set(fm) == {"id", "title", "kind", "state", "history"}
+    assert fm["state"] == "completed" and len(fm["history"]) == 14 and set(fm) == {"id", "title", "kind", "state", "history", "done_when"}
     assert qid not in (qdir / "README.md").read_text()
     with pytest.raises(SystemExit):          # terminal
         quest.main([qid, "start"])
@@ -1726,7 +1726,7 @@ def test_task_completes_on_accept(tmp_path, monkeypatch, capsys):
 
 def test_chore_writes_one_brief_and_ticks_its_checklist(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
-    quest.main(["new", "Fix", "--chore"])
+    quest.main(["new", "Fix", "--chore", "--done-when", "it works"])
     qdir = tmp_path / "docs" / "quests"
     qid = quest.load_quests(qdir)[0][1]["id"]; capsys.readouterr()
     quest.main([qid, "start"]); d = _at(qdir, qid)
@@ -2097,3 +2097,58 @@ def test_task_records_its_one_item(tmp_path, monkeypatch, capsys):
     quest.main([qid, "start", "--task"])
     assert fm("Warm the cache")["done_when"] == ["Warm the cache"]
     assert "- [ ] 1. Warm the cache\n" in (_at(qdir, qid) / "quest.md").read_text()
+
+
+def _quest_at_review_goal(tmp_path, monkeypatch, done_when=("it works",)):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["new", "Build", "--quest", *(["--done-when", "; ".join(done_when)] if done_when else [])])
+    qdir = tmp_path / "docs" / "quests"
+    qid = quest.load_quests(qdir)[0][1]["id"]
+    quest.main([qid, "start"]); d = _at(qdir, qid)
+    (d / "goal.md").write_text("# Goal\n"); quest.main([qid, "next"])
+    return qdir, qid
+
+
+def test_goal_gate_records_done_when(tmp_path, monkeypatch, capsys):
+    qdir, qid = _quest_at_review_goal(tmp_path / "a", monkeypatch, ("it works", "it ships"))
+    quest.main([qid, "accept"])
+    assert _fm(_at(qdir, qid))["done_when"] == ["it works", "it ships"]
+    qdir, qid = _quest_at_review_goal(tmp_path / "b", monkeypatch)
+    quest.main([qid, "skip"])                                                      # the creator accepting without review records too
+    assert _fm(_at(qdir, qid))["done_when"] == ["it works"]
+    qdir, qid = _quest_at_review_goal(tmp_path / "c", monkeypatch, None)
+    capsys.readouterr()
+    for verb in ("accept", "skip"):
+        with pytest.raises(SystemExit):
+            quest.main([qid, verb])
+        assert "lists no Done when items" in capsys.readouterr().err
+    assert _fm(_at(qdir, qid))["state"] == "review goal"
+
+
+def test_changed_item_stops_until_confirmed(tmp_path, monkeypatch, capsys):
+    qdir, qid = _quest_at_review_goal(tmp_path, monkeypatch, ("it works", "it ships"))
+    quest.main([qid, "accept"]); d = _at(qdir, qid)
+    page = d / "quest.md"
+    page.write_text(page.read_text().replace("2. it ships", "2. it ships today"))
+    (d / "research.md").write_text("# r\n"); capsys.readouterr()
+    with pytest.raises(SystemExit):
+        quest.main([qid, "next"])
+    err = capsys.readouterr().err
+    assert "was:\n  1. it works\n  2. it ships\nnow:\n  1. it works\n  2. it ships today" in err
+    assert "Deviations from plan in goal.md" in err and f"quest {qid} next --confirmed" in err
+    quest.main([qid, "next", "--confirmed"])
+    out = capsys.readouterr().out
+    assert "records the changed items" in out and "2. it ships today" in out
+    fm = _fm(_at(qdir, qid))
+    assert fm["done_when"] == ["it works", "it ships today"] and fm["state"] == "review research"
+    d = _at(qdir, qid); (d / "design.md").write_text("# d\n")
+    quest.main([qid, "next"]); quest.main([qid, "next"])                           # research review, then design, to the creator gate
+    assert _fm(_at(qdir, qid))["state"] == "review design"
+    page = _at(qdir, qid) / "quest.md"
+    page.write_text(page.read_text().replace("1. it works", "1. it works well")); capsys.readouterr()
+    for verb in ("accept", "skip"):
+        with pytest.raises(SystemExit):
+            quest.main([qid, verb])
+        assert f"quest {qid} accept --confirmed" in capsys.readouterr().err
+    quest.main([qid, "accept", "--confirmed"])
+    assert _fm(_at(qdir, qid))["done_when"] == ["it works well", "it ships today"]
