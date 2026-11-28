@@ -38,9 +38,10 @@ conversation and after you have shown the exact command: `quest new`,
 defer`, `quest ID accept`, `quest ID skip`, `quest ID abandon`, `quest
 init`. No permission rule prompts on them;
 this rule is what keeps them the creator's. `quest ID next
---confirmed`, which leaves an agent gate whose loop stopped short, and
-`quest ID accept --confirmed`, which records a Done when changed since
-the goal gate, are run on the creator's word too.
+--confirmed`, which leaves an agent gate whose loop stopped short or
+records a Done when changed since the goal gate, and `quest ID accept
+--confirmed`, which records such a change at a creator gate, are run on
+the creator's word too.
 
 ## States
 

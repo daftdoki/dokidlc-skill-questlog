@@ -933,8 +933,8 @@ def conversion(d: Path, fm: dict) -> tuple[str, dict, str] | None:
         words = "\n".join(goal or []).strip()
         keep = bool(words) and words != PLACEHOLDERS[0]
         rest = without_sections(body, ("## Goal", DONE_HEADING))
-        if keep and section_lines(rest, "## Description") is not None:
-            new = rest.replace("## Description\n\n", f"## Description\n\n{words}\n\n", 1)    # the Goal's words lead the Description
+        if keep and heading_index(rest, "## Description") is not None:
+            new = lead_section(rest, "## Description", words)                 # the Goal's words lead the Description
         else:
             new = (f"## Description\n\n{words}\n" + ("\n" + rest if rest else "")) if keep else rest
         return ("Goal text to Description; " if keep else "") + "Goal and Done when removed", {}, new
@@ -1211,6 +1211,28 @@ def section_lines(text: str, heading: str) -> list[str] | None:
         return None
     end = next((i for i in range(start + 1, len(lines)) if open_[i] and lines[i].startswith("## ")), len(lines))
     return lines[start + 1:end]
+
+
+def heading_index(text: str, heading: str) -> int | None:
+    """The line number of `heading` outside a ``` fence, as section_lines finds it; None without it."""
+    lines, fenced = text.splitlines(), False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            continue
+        if not fenced and line.strip() == heading:
+            return i
+    return None
+
+
+def lead_section(text: str, heading: str, words: str) -> str:
+    """`text` with `words` as the first paragraph under `heading`, right below the heading line the section scan finds."""
+    i = heading_index(text, heading)
+    lines = text.splitlines()
+    below = lines[i + 1:]
+    while below and not below[0].strip():
+        below = below[1:]
+    return "\n".join(lines[:i + 1] + ["", words] + ([""] + below if below else [])) + "\n"
 
 
 def section(text: str, heading: str) -> str:

@@ -2317,3 +2317,19 @@ def test_format_6_converts_after_placing(tmp_path, monkeypatch, capsys):
         quest.main(["doctor", "--fix"])
     text = (qdir / "active" / d.name / "quest.md").read_text()
     assert "- [ ] 1. it parses\n- [ ] 2. it prints\n" in text and not text.endswith("\n\n") and "format 9" in (qdir / "README.md").read_text()
+
+
+@pytest.mark.parametrize("description, expect", [
+    ("## Description\ndesc tight\n", "## Description\n\nreal goal words\n\ndesc tight\n"),
+    ("## Description\n", "## Description\n\nreal goal words\n"),
+    ("## Notes\n\n### Description\n\nsub\n\n## Description\n\nreal\n", "## Notes\n\n### Description\n\nsub\n\n## Description\n\nreal goal words\n\nreal\n"),
+    ("## Notes\n\n```\n## Description\n```\n\n## Description\n\nreal\n", "## Notes\n\n```\n## Description\n```\n\n## Description\n\nreal goal words\n\nreal\n"),
+])
+def test_goal_words_lead_the_description_heading_the_scan_finds(tmp_path, monkeypatch, description, expect):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    d = _make(qdir, "2609010011-mm", "Edge", kind="idea", state="backlog")
+    fm, _ = quest.parse_page((d / "quest.md").read_text())
+    body = "## Goal\n\nreal goal words\n\n## Done when\n\n(how we will know)\n\n" + description
+    (d / "quest.md").write_text(quest.render_page(fm, body))
+    assert quest.conversion(d, fm)[2] == expect

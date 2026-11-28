@@ -103,10 +103,9 @@ anything moves.
   `done_when` key at the goal gate. A format 7 or 8 tracker is refused
   until `doctor --fix` runs `convert_tracker`: an idea's Goal text moves
   to its Description, a prose Done when splits at semicolons into items,
-  recorded past the goal gate and ticked at release, and a recorded
+  recorded for a task and past the goal gate, and ticked at release, and a recorded
   `checklist` is rehashed, since a step's words no longer hold its number
-  or its evidence. The format 6 repair runs the same conversion after it
-  places the entries.
+  or its evidence.
 
 The format number is read from the log header, but what a format changes
 lives in `quest.md` or in where it sits. `check_format` runs on every
@@ -116,8 +115,9 @@ verb but doctor and refuses a tracker it cannot use: a header above
 `predates_format_6` marks (the format 5 shape, or an older stamp). With
 no header, or a foreign `README.md`, the pages and their places decide.
 The doctor reports the same cases as rows; the format 6 row lists the
-directory every root entry would move to and carries `regenerate_tracker`
-as its repair, which runs `place_entries` over the misplaced entries and
+directory every root entry would move to and each open entry's format 9
+conversion, and carries `regenerate_tracker` as its repair, which runs
+`place_entries` over the misplaced entries, then `convert_entries`, and
 rewrites the log. `misplaced` is the pure question and `move_entry` the
 one move. The next format keeps that shape: a predicate, a pure
 mapping, a doctor row that lists what `--fix` will do and carries the
