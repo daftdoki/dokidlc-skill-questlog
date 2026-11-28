@@ -9,7 +9,8 @@ Work lives under `docs/quests/STATE/`, one directory per quest or chore,
 named `<id>-<slug>`, where STATE is `active`, `backlog`, `completed`, or
 `abandoned`; the verbs move the directory when the state changes, so
 `quest ID` is how you find one. `quest.md` holds the metadata, the
-history, and the Goal and Done when. Stage files sit beside it. The quest
+history, the Goal, and the Done when checklist that judges the result.
+Stage files sit beside it. The quest
 log at `docs/quests/README.md` is generated; the verbs are the only
 writers of it, of any `quest.md` frontmatter, and of where a directory
 sits. The command is `quest`, on PATH while this plugin is enabled. Read
@@ -37,8 +38,9 @@ conversation and after you have shown the exact command: `quest new`,
 defer`, `quest ID accept`, `quest ID skip`, `quest ID abandon`, `quest
 init`. No permission rule prompts on them;
 this rule is what keeps them the creator's. `quest ID next
---confirmed`, which leaves an agent gate whose loop stopped short, is
-run on the creator's word too.
+--confirmed`, which leaves an agent gate whose loop stopped short, and
+`quest ID accept --confirmed`, which records a Done when changed since
+the goal gate, are run on the creator's word too.
 
 ## States
 
@@ -113,7 +115,7 @@ the creator with its evidence:
 
 - A Blocking finding still open after the loop's last pass: the
   `last pass:` line.
-- A Deviation that touches a Done when line or a Success item: the
+- A Deviation that touches a Done when item or a Success item: the
   Deviations from plan section.
 - A question the stage files do not answer and only the creator can: the
   numbered question, with a recommended answer.

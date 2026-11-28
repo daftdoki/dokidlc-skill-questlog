@@ -9,7 +9,7 @@ entered review plan.
 
 Plan orders the build into steps with a failing test each; a decision,
 and the weighing of alternatives, belongs to design. It reads the
-design and the code. It ends when every Done when line has a step and
+design and the code. It ends when every Done when item has a step and
 every step names its files and its test.
 
 ## What the stage produces
@@ -105,7 +105,7 @@ Rubric for plan.
    that removes a function before the step that removes its callers.
 2. Blocking. No step contradicts the design or the code. Fail: a step
    edits a function the code does not have and no step adds.
-3. Blocking. The steps cover every line of the quest's Done when. Fail:
+3. Blocking. The steps cover every item of the quest's Done when. Fail:
    Done when names a document update no step touches.
 4. Blocking. No step publishes or reaches other people; that work is
    a Release item. Fail: a step that moves a marketplace pin.

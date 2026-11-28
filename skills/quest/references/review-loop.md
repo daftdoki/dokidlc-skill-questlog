@@ -117,7 +117,7 @@ and `git log` and `git diff` over the commits since the prior pass's
 range end, which the Scope line carries as `diff from HASH1, commits
 B..C`. It checks each prior finding against those commits, runs the
 tests the plan names for the changed steps, and at evaluate goal
-re-checks each Done when line the prior pass marked unmet. The greps
+re-checks each Done when item the prior pass marked unmet. The greps
 run over `plan.md`.
 
 ## The record

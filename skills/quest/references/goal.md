@@ -14,15 +14,15 @@ answered.
 
 ## What the stage produces
 
-`goal.md` records what the creator wants and how the finished work will be
-judged. It has these parts, in this order: Background, Ready to start when,
-Questions and answers, How we will know it is done, and after an explore
-interview Options seen. The quest's `quest.md` already holds a
-Goal and a Done when in the creator's first words. An entry that began
-as an idea holds placeholders there and the creator's Description below
-them: write the Goal and Done when from the Description and the
-interview, in the creator's words; `goal.md` is where
-those become precise.
+`goal.md` records what the creator wants and the interview that got
+there. It has these parts, in this order: Background, Ready to start
+when, Questions and answers, and after an explore interview Options
+seen. The result is judged by one list, the Done when checklist in
+`quest.md`: draft goal writes it there as `- [ ] N. text` items, from the
+creator's first words and the interview, and the goal gate records the
+items. An entry that began as an idea holds a placeholder Goal and an
+empty Done when above the creator's Description: write both from the
+Description and the interview, in the creator's words.
 
 ## Interview
 
@@ -93,10 +93,11 @@ Background says what exists today and why the work is wanted, with the
 files or sources that show it. A hypothesis the goal turns on has its
 test and result here.
 
-How we will know it is done is a list. Each item can be judged true or false
-against the finished work by someone who did not do it. A number, a file
-that must exist, a command whose output must say a thing, a behaviour the
-creator will watch for.
+Each Done when item in `quest.md` can be judged true or false against
+the finished work by someone who did not do it: a number, a file that
+must exist, a command whose output must say a thing, a behaviour the
+creator will watch for. A semicolon inside an item reads as a split when
+a tracker converts; write it as ", and".
 
 User stories belong here when they fit, in the creator's words. Write
 none the creator did not give.
@@ -122,9 +123,9 @@ finding at the row's tier, and the fail beside each row is an example.
 1. Blocking. Every answer under Questions and answers matches the
    creator's words. Fail: an answer recorded as "yes" where the creator
    wrote "your call".
-2. Blocking. Every item under How we will know it is done can be judged true or
-   false against the finished work by someone who did not do it. Fail:
-   "the viewer offer works well".
+2. Blocking. Every Done when item in `quest.md` is a `- [ ]` item that can
+   be judged true or false against the finished work by someone who did
+   not do it. Fail: "the viewer offer works well".
 3. Clarification. The readiness table is present, and every question
    is answered by the creator or by an assumption whose note states it.
    Fail: a question answered by nobody, or by assumption with an empty

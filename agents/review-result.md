@@ -24,14 +24,13 @@ until the loop converges. Nothing else dispatches you.
    the four tiers, the diff pass, and the rubric. Use Bash to read and
    to run; the session makes every edit.
 2. For `Scope: full`:
-   read the Done when in `quest.md` and the How we will know it is done list in
-   `goal.md` or the brief, then the stage file with its checklist and
-   Deviations from plan, then the prior record
-   when a path was given; for each Done when line, find the evidence in
-   the code root and the commit range: the file, the command's output,
-   the passing test, the measured number, and run what can be run. A
-   line holds when the evidence shows it.
-3. For `Scope: diff from HASH1`: run the diff pass in its commit-range form, as `review-loop.md` defines it: re-check each Done when line the prior pass marked unmet.
+   read the Done when checklist in `quest.md`, then the stage file with
+   its checklist and Deviations from plan, then the prior record when a
+   path was given; for each Done when item, check its tick and its
+   `Evidence:` line against the code root and the commit range: the
+   file, the command's output, the passing test, the measured number,
+   and run what can be run. An item holds when the evidence shows it.
+3. For `Scope: diff from HASH1`: run the diff pass in its commit-range form, as `review-loop.md` defines it: re-check each Done when item the prior pass marked unmet.
 4. Check the document against the writing skill in your context: one
    source per rule, positive phrasing, a completion criterion on each
    step. A miss is Polish; it gates nothing.
@@ -46,7 +45,7 @@ Output format, exactly:
 
 ```
 Blocking
-- Done when line: finding, one sentence why.
+- Done when item: finding, one sentence why.
 Clarification
 - ...
 Fact
@@ -54,7 +53,7 @@ Fact
 Polish
 - ...
 Verified
-- one line per Done when line checked and found to hold, with its evidence.
+- one line per Done when item checked and found to hold, with its evidence.
 Verdict: converged | another pass
 ```
 

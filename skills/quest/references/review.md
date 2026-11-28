@@ -10,8 +10,8 @@ and run its loop before you ask the creator whether the goal is met.
 Evaluate goal checks the result against Done when, the documentation,
 and the tree; fixing a step belongs to implement, reached on the
 creator's word. It reads `quest.md`, the goal or the brief, the
-checklist, and the commits. It ends when every Done when line is met or
-marked and the creator accepts.
+checklist, and the commits. It ends when every Done when item is ticked
+with its evidence and the creator accepts.
 
 ## What the stage produces
 
@@ -23,12 +23,15 @@ the quest when it has none.
 
 ## Presenting the result
 
-Present the result as the Done when, line by line, each with its
-evidence: the file that exists, the command and its output, the test that
-passes, the number that was measured. A line that is not met says so and
-says why. A line met differently than planned points at the Deviations from plan.
-Beside it, the `checklist:` line `quest ID` prints: every step ticked,
-none changed.
+Before the review loop, tick each Done when item in `quest.md` and write
+an indented `Evidence:` line under it: the file that exists, the command
+and its output, the test that passes, the number that was measured.
+`accept` refuses an unticked item and a tick with no evidence. An item
+that is not met stays unticked, and the creator changes the list with
+`accept --confirmed` or the work goes on. Present the result as the
+items with their evidence; an item met differently than planned points
+at the Deviations from plan. Beside it, the `done when:` and `checklist:`
+lines `quest ID` prints: every item and every step ticked, none changed.
 
 For a task there is no loop and no record: its state line says what to
 show the creator, and `quest ID accept` closes it from implement or from
@@ -54,7 +57,7 @@ is met, and put open Clarifications beside that question.
 
 Dispatch adds: the file `document:` names is the stage file, `plan.md`
 or a chore's `brief.md`, and the prompt names `quest.md` for the Done
-when, `goal.md` or the brief for How we will know it is done, the root
+when checklist, the root
 of the code repository, and the commit range, from the earliest commit
 newer than the `implement` entry's time in the `history` list of
 `quest.md` to HEAD, found with `git log --since=TIME` on the working
@@ -63,12 +66,12 @@ and the commits, and runs what can be run.
 
 Rubric for evaluate goal.
 
-1. Blocking. Every line of Done when is met, with evidence, or is marked
-   not met with the reason. Fail: a line with no evidence and no mark.
-2. Blocking. Every item under How we will know it is done, in `goal.md` or the
-   brief, is met or marked. Fail: an item the presentation skips.
-3. Clarification. No deviation hides an unmet line. Fail: a Deviation
-   that narrows a Done when line without saying the line is not met.
+1. Blocking. Every Done when item is ticked, and its Evidence line shows
+   it met. Fail: a tick whose evidence names a test that does not exist.
+2. Blocking. The presentation covers every Done when item. Fail: an item
+   the presentation skips.
+3. Clarification. No deviation hides an unmet item. Fail: a Deviation
+   that narrows a Done when item without saying the item is not met.
 4. Clarification. The documentation the work changed reads as current
    and is about the product, not the process: the README says what it
    does, how to install and start it, and where the rest is; a fact is

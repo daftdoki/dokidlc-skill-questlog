@@ -58,6 +58,8 @@ from: 2609042210-7q        # the entry this one cites, written by new --from
 commits: 3f2a9c81d0e5c7a4b8f19e2d6a3c5b7e9f1d2a4c..b41e0d27a9c3f5e8d1b2c4a6e9f3d7b1c5a8e2f0  # a task written by record-task: the full shas of the commits that did the work
 checklist:                 # the plan's or brief's steps as accepted, recorded on entering implement
 - 3f2a9c81d0
+done_when:                 # the Done when items as accepted, recorded at the goal gate; a task's at creation
+- the bridge answers on the LAN
 state: review plan         # a state name, or backlog, completed, abandoned
 resume: review plan        # only while deferred; start removes it
 history:
@@ -80,16 +82,28 @@ What you want.
 
 ## Done when
 
-How you will know.
+- [x] 1. the bridge answers on the LAN
+  Evidence: test_discovery passes at 4e1c2a9.
 
 ## Description
 
 The creator's words, from new --description.
 ```
 
+The Done when is a checklist of `- [ ] N. text` items, the one list a
+result is judged by. An indented line opening `Evidence:`, and what
+follows it to the next item, is the item's evidence; it and the tick
+leave the item's words unchanged. The goal gate, by `accept` or `skip`,
+records the items in `done_when:`, and from then a changed item stops
+`next`, `accept`, and `skip` until the creator's `next --confirmed` or
+`accept --confirmed` records the new list. At evaluate goal, `accept`
+refuses an unticked item and a tick with no evidence. A task's one item
+is its `--done-when` text or its title, recorded when it is written.
+
 An idea's body holds only its `## Description`, or nothing when the
 creator gave no words. `start` with a kind writes a placeholder Goal
-and Done when above the Description, for draft goal to fill. A shaped
+and an empty Done when above the Description, for draft goal to fill;
+for a task, the title is the one item. A shaped
 entry's Description follows its Done when. `record-task` writes a
 task straight to completed, with implement, evaluate goal, and
 completed in its history and the range in `commits:`.
@@ -165,20 +179,23 @@ verdict, and the session and the reviewer judge the rest.
 | review research | grade the research | the research, the rubric, the code | `research-review.md` | one pass, Blocking fixed, Clarifications answered and recorded | agent |
 | design | decide with reasons, the document a reader opens later; the build order belongs to plan, the code to implement | goal, research, the code, `decision` iirc pages | `design.md` | no decision an implementer would need is open | agent |
 | review design | grade the design against the code | the design, the rubric, the code | `design-review.md` | one pass, Blocking fixed, Clarifications as questions | creator: `accept` |
-| plan | order the build, a failing test per step; decisions belong to design | design, the code | `plan.md` with a Steps checklist | every Done when line has a step and every step names its files and test | agent |
+| plan | order the build, a failing test per step; decisions belong to design | design, the code | `plan.md` with a Steps checklist | every Done when item has a step and every step names its files and test | agent |
 | review plan | grade the plan against the design and the code | the plan, the rubric, the design, the code | `plan-review.md` | one pass, Blocking fixed, Clarifications answered and recorded; checklist hashes recorded | agent |
 | implement | work the checklist; what to build belongs to the plan or the brief | the checklist, the code | commits, ticks, deviations | every box ticked, suite passing | agent |
 | review implementation | commits against steps | the checklist, the commits, the suite | `implement-review.md` | the loop converges or three passes are spent | agent |
-| evaluate goal | the result against Done when, the docs, the tree; fixing belongs to implement | `quest.md`, the goal or brief, the checklist, the commits | `result-review.md`, the Done when table | every line met or marked, and the creator accepts; accept enters release when the document has Release items, else completes | creator: `accept` |
+| evaluate goal | the result against Done when, the docs, the tree; fixing belongs to implement | `quest.md`, the goal or brief, the checklist, the commits | `result-review.md`, the Done when items ticked with evidence | every item ticked with evidence, and the creator accepts; accept enters release when the document has Release items, else completes | creator: `accept` |
 | release | do what publishes or reaches other people, on the creator's accept; skipped when the document has no Release items | the items under `## Release` in `plan.md` or `brief.md` | ticks | every Release item ticked | agent |
 
 ## Migrating from an older format
 
-The quest log's header names its format. This plugin writes format 8. A
-format 7 tracker reads as it is; its entries sit where format 8 puts
-them, and the header moves to 8 on the next write or at `quest doctor
---fix`, so that an older plugin refuses a tracker that now holds ideas,
-tasks, and the `checklist` key. A format 6 tracker, its entries flat under `docs/quests/`, is refused by
+The quest log's header names its format. This plugin writes format 9. A
+format 7 or 8 tracker is refused by every verb until `quest doctor --fix`
+converts its open entries: an idea's Goal text moves to its Description
+and its placeholders go; a prose Done when splits at semicolons into
+items, recorded when the entry has passed its goal gate, and ticked with
+"accepted at evaluate goal" evidence for an entry at release; a recorded
+`checklist:` is rehashed. Plain `quest doctor` lists each entry's move
+first. Completed and abandoned entries are left as they are. A format 6 tracker, its entries flat under `docs/quests/`, is refused by
 every verb until `quest doctor --fix` moves each entry into the directory
 its state names; plain `quest doctor` first lists the moves, one `ID ->
 STATE/` line each, so you can read them before anything moves. A tracker

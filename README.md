@@ -11,6 +11,8 @@ draft goal -> review goal -> research -> review research -> design -> review des
   -> plan -> review plan -> implement -> review implementation -> evaluate goal -> release -> completed
 ```
 
+Each entry's `quest.md` holds its Done when as a checklist, the one list the result is judged by. Your accept at the goal locks it; a changed item later needs your word; and at the result the agent ticks each item with its evidence before your accept lets the entry finish.
+
 Release runs the items under `## Release` in the plan or brief, such as a marketplace pin or a tag, only after you accept the result. With no Release items, your accept completes the entry.
 
 With the plugin enabled, the agent tells you what is open at the start of every session, reads a quest before working on it, writes the stage documents, and runs the states between your gates on its own. You decide at three gates: the goal, the design, and the result. Before you see a document it has already run a fresh-context reviewer over it and fixed what that found. It will not open, start, park, accept, skip, or abandon anything by itself. Those happen only when you ask, and the agent shows you the command before it runs it.
@@ -21,7 +23,7 @@ A tracker aimed at people, whether GitHub issues or Taskwarrior, records that wo
 
 The cost is ceremony. A one-line fix does not want a goal document, and if your agent mostly answers questions rather than building things, this will feel like paperwork. It suits a project where the same agent returns to the same work across many sessions.
 
-Status: maintained, used daily since 2026-09-05. The tracker format is at version 8; `quest doctor --fix` migrates a format 6 tracker, and older ones need the `format-6` git tag first.
+Status: maintained, used daily since 2026-09-05. The tracker format is at version 9; `quest doctor --fix` migrates a format 6, 7, or 8 tracker, and older ones need the `format-6` git tag first.
 
 ## Requirements
 
@@ -97,7 +99,7 @@ quest 2609051012-k3 start [--task [--prototype] | --chore | --quest [--define|--
 quest 2609051012-k3 notify [TEXT]           the state line, and a desktop notification where the platform has one
 quest 2609051012-k3 defer                   back to the backlog; the state is kept
 quest 2609051012-k3 next [--confirmed]      the current state is done; enter the next one; refuses at a gate
-quest 2609051012-k3 accept                  your word at review goal, review design, and evaluate goal; evaluate goal enters release when there are Release items; closes a task from implement
+quest 2609051012-k3 accept [--confirmed]    your word at review goal, review design, and evaluate goal; evaluate goal enters release when there are Release items; closes a task from implement; --confirmed records a changed Done when
 quest 2609051012-k3 skip                    skip the current state
 quest 2609051012-k3 abandon "reason"        terminal; files stay, the entry leaves the log
 ```

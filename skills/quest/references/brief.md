@@ -15,19 +15,21 @@ its files and its test.
 
 ## What the stage produces
 
-`brief.md` is a chore's one document: what the creator wants, how the
-result will be judged, and the steps that build it. The creator reads it
-once, at review goal, and the implementer ticks its Steps. It has these
-parts, in this order: Goal, Background, Ready to start when, Questions
-and answers,
-How we will know it is done, Steps, Release, Out of scope, and
-Deviations from plan, kept empty here and filled during implementation.
+`brief.md` is a chore's one document: what the creator wants and the
+steps that build it. The result is judged by the Done when checklist in
+`quest.md`. The creator reads the brief once, at review goal, and the
+implementer ticks its Steps. It has these parts, in this order: Goal,
+Background, Ready to start when, Questions and answers, Steps, Release,
+Out of scope, and Deviations from plan, kept empty here and filled
+during implementation.
 
 ## Before you write
 
-Read the Goal and Done when in `quest.md`. When the chore began as an
-idea, they are placeholders above the creator's Description: write both
-from the Description and the interview, in the creator's words. Read the
+Read the Goal and the Done when checklist in `quest.md`. When the chore
+began as an idea, they are a placeholder and an empty list above the
+creator's Description: write both from the Description and the
+interview, in the creator's words, the Done when as `- [ ] N. text`
+items. Read the
 code each step will
 touch, so the steps name real functions and real files. Search iirc
 for the title and for each tool the steps touch.
@@ -60,8 +62,8 @@ names its files and its test.
 Questions and answers records each as `Q: ... A: ...`, the answer in the
 creator's words.
 
-How we will know it is done is a list. Each item can be judged true or false
-against the finished work by someone who did not do it.
+Each Done when item in `quest.md` can be judged true or false against
+the finished work by someone who did not do it.
 
 Steps is a checklist, in the order the steps will run. One item per
 step:
@@ -101,12 +103,13 @@ finding at the row's tier, and the fail beside each row is an example.
 
 1. Blocking. Every Answer matches the creator's words. Fail: an answer
    recorded as "yes" where the creator wrote "your call".
-2. Blocking. Every item under How we will know it is done can be judged true or
-   false against the finished work. Fail: "the offer works well".
+2. Blocking. Every Done when item in `quest.md` is a `- [ ]` item that can
+   be judged true or false against the finished work. Fail: "the offer
+   works well".
 3. Blocking. No step contradicts the code, and each step's commit leaves
    the tests passing. Fail: a step edits a function the code does not
    have and no step adds.
-4. Blocking. The steps cover every line of the Done when in `quest.md`.
+4. Blocking. The steps cover every Done when item in `quest.md`.
    Fail: Done when names a document update no step touches.
 5. Blocking. No step publishes or reaches other people; that work is
    a Release item. Fail: a step that moves a marketplace pin.
