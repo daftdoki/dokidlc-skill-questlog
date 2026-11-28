@@ -62,7 +62,7 @@ def test_slugify():
 
 def test_page_round_trip():
     fm = {"id": "2609041432-7k", "title": "T", "kind": "quest", "state": "backlog", "history": [{"state": "backlog", "at": "2026-09-04T14:32:00Z"}]}
-    body = quest.quest_body("do the thing", "it works")
+    body = quest.quest_body("do the thing", [quest.Item("it works"), quest.Item("it ships", True, "commit abc")])
     text = quest.render_page(fm, body)
     assert "  at: '2026-09-04T14:32:00Z'" in text                 # the nested stamp is single-quoted like a top-level one
     assert quest.parse_page(text) == (fm, body)
@@ -86,7 +86,7 @@ def _make(qdir, qid, title, kind="quest", state="backlog", history=None, bucket=
     fm = {"id": qid, "title": title, "kind": kind, "state": state, **extra, "history": history}
     d = qdir / (quest.bucket(fm) if bucket is None else bucket) / f"{qid}-{quest.slugify(title)}"
     d.mkdir(parents=True)
-    (d / "quest.md").write_text(quest.render_page(fm, quest.quest_body("g", "d")))
+    (d / "quest.md").write_text(quest.render_page(fm, quest.quest_body("g", [quest.Item("d")])))
     return d
 
 
@@ -2042,6 +2042,7 @@ def test_record_task_writes_a_completed_entry(tmp_path, monkeypatch, capsys):
     d, fm = quest.load_quests(qdir)[0]
     full = lambda r: subprocess.run(["git", "-C", str(tmp_path), "rev-parse", r], capture_output=True, text=True).stdout.strip()
     assert d.parent.name == "completed" and fm["kind"] == "task" and fm["commits"] == f"{full(a)}..{full(b)}"   # the shas, not what was typed
+    assert f"- [x] 1. Fixed the typo\n  Evidence: commits {full(a)}..{full(b)}\n" in (d / "quest.md").read_text() and fm["done_when"] == ["Fixed the typo"]
     assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "implement", "evaluate goal", "completed"]
     assert "## Goal\n\nThe usage line spells verb right\n" in (d / "quest.md").read_text()
     assert "Commit the tracker" in capsys.readouterr().out
@@ -2055,3 +2056,44 @@ def test_record_task_refuses_a_bad_range(tmp_path, monkeypatch, capsys):
             quest.main(["record-task", "Fixed", "--commits", bad])
         assert e.value.code == 2 and "A..B" in capsys.readouterr().err
     assert not (tmp_path / "docs" / "quests" / "completed").exists()
+
+
+def test_evidence_line_leaves_the_item_words():
+    plain = "## Done when\n\n- [ ] 1. start-task works.\n"
+    ticked = "## Done when\n\n- [x] 1. start-task works.\n  Evidence: test_x passes,\n  at commit abc123.\n"
+    renumbered = "## Done when\n\n- [ ] 7. start-task\n  works.\n"
+    changed = "## Done when\n\n- [ ] 1. start-task fails.\n"
+    items = lambda t: quest.checklist_items(t, "## Done when")
+    assert items(plain)[0].words == items(ticked)[0].words == items(renumbered)[0].words == "start-task works."
+    assert items(ticked)[0].evidence == "test_x passes, at commit abc123." and items(plain)[0].evidence is None   # a wrapped evidence line stays evidence
+    assert items(ticked)[0].number == 1 and items(renumbered)[0].number == 7
+    h = lambda t: quest.checklist(t, "## Done when")[0][1]
+    assert h(plain) == h(ticked) == h(renumbered) != h(changed)
+
+
+def test_new_splits_done_when_into_items(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    body = lambda title: (next(d for d, f in quest.load_quests(qdir) if f["title"] == title) / "quest.md").read_text()
+    quest.main(["new", "Fix", "--chore", "--done-when", "the guard denies it; the test passes"])
+    assert "## Done when\n\n- [ ] 1. the guard denies it\n- [ ] 2. the test passes\n" in body("Fix")
+    quest.main(["new", "Big", "--quest"])                                          # no words: an empty section for draft goal
+    assert "## Done when\n\n" in body("Big") and "- [ ]" not in body("Big") and "(how we will know)" not in body("Big")
+    quest.main(["new", "Typo", "--task", "--done-when", "the line reads verb; nothing else moves"])   # a task keeps one item, as given
+    assert "- [ ] 1. the line reads verb; nothing else moves\n" in body("Typo")
+    assert next(f for _, f in quest.load_quests(qdir) if f["title"] == "Fix").get("done_when") is None   # a chore waits for its goal gate
+
+
+def test_task_records_its_one_item(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    fm = lambda title: next(f for _, f in quest.load_quests(qdir) if f["title"] == title)
+    quest.main(["start-task", "Fix the typo"])
+    assert fm("Fix the typo")["done_when"] == ["Fix the typo"]
+    quest.main(["start-task", "Fix the usage", "--done-when", "The usage line spells verb right"])
+    assert fm("Fix the usage")["done_when"] == ["The usage line spells verb right"]
+    quest.main(["new", "Warm the cache", "--description", "it is slow"])
+    qid = fm("Warm the cache")["id"]
+    quest.main([qid, "start", "--task"])
+    assert fm("Warm the cache")["done_when"] == ["Warm the cache"]
+    assert "- [ ] 1. Warm the cache\n" in (_at(qdir, qid) / "quest.md").read_text()

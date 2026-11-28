@@ -354,9 +354,35 @@ def render_page(fm: dict, body: str) -> str:
     return f"---\n{dumped}---\n{body if body.endswith(chr(10)) else body + chr(10)}"
 
 
-def quest_body(goal: str | None, done_when: str | None, description: str | None = None) -> str:
-    """The page body: Goal and Done when for a shaped entry (None for an idea, which has neither), then the creator's own Description."""
-    parts = [] if goal is None else [f"## Goal\n\n{goal}\n", f"## Done when\n\n{done_when}\n"]
+@dataclass
+class Item:
+    """One checklist item: its text without the `N.` number, whether it is ticked, and its evidence, the `Evidence:` line and what follows it."""
+    text: str
+    ticked: bool = False
+    evidence: str | None = None
+    number: int | None = None
+
+    @property
+    def words(self) -> str:
+        """The text with its whitespace collapsed: what a hash and a comparison read, so a rewrap or a renumber is no change."""
+        return " ".join(self.text.split())
+
+
+def render_items(items: list[Item]) -> str:
+    """`- [ ] N. text` lines, numbered from 1, each with its evidence line below it."""
+    return "".join(f"- [{'x' if it.ticked else ' '}] {n}. {it.text}\n" + (f"  Evidence: {it.evidence}\n" if it.evidence else "")
+                   for n, it in enumerate(items, 1))
+
+
+def split_done_when(text: str | None) -> list[Item]:
+    """A chore's or quest's Done when given as prose: one item per part between semicolons, each kept as written."""
+    return [Item(p.strip()) for p in (text or "").split(";") if p.strip()]
+
+
+def quest_body(goal: str | None, done_when: list[Item] | None, description: str | None = None) -> str:
+    """The page body: Goal and the Done when checklist for a shaped entry (None for an idea, which has neither), then the creator's own
+    Description. An empty list leaves the Done when section for draft goal to fill."""
+    parts = [] if goal is None else [f"## Goal\n\n{goal}\n", f"{DONE_HEADING}\n\n{render_items(done_when or [])}"]
     if description:
         parts.append(f"## Description\n\n{description}\n")
     return "\n".join(parts)
@@ -1042,6 +1068,9 @@ def document_for(s: State, fm: dict) -> str | None:
 STEPS_HEADING = "## Steps"
 RELEASE_HEADING = "## Release"                           # what publishes or reaches other people: done after the creator accepts the result
 ITEM_RE = re.compile(r"^- \[([ xX])\] ")
+NUMBER_RE = re.compile(r"^(\d+)\.\s+")
+EVIDENCE = "Evidence:"
+DONE_HEADING = "## Done when"
 
 
 def section_lines(text: str, heading: str) -> list[str] | None:
@@ -1065,25 +1094,42 @@ def section(text: str, heading: str) -> str:
     return "" if lines is None else "\n".join([heading, *lines]).rstrip()
 
 
-def checklist(text: str, heading: str = STEPS_HEADING) -> list[tuple[bool, str]]:
-    """The items under `heading`, `## Steps` by default: (ticked, hash). An item is its `- [ ]` line and the indented or blank lines under it; the hash is of
-    its words, so a rewrap or a tick leaves it and a changed word moves it."""
-    items, block, checked = [], None, False
+def checklist_items(text: str, heading: str = STEPS_HEADING) -> list[Item]:
+    """The items under `heading`. An item is its `- [ ]` line and the indented or blank lines under it. Its number is read off and kept apart, and an
+    indented line opening `Evidence:` starts the item's evidence, which runs to the end of the item and is not part of its text."""
+    items: list[Item] = []
+    cur: dict | None = None
     def close():
-        if block is not None:
-            items.append((checked, hashlib.sha1(" ".join(" ".join(block).split()).encode()).hexdigest()[:10]))
+        if cur is not None:
+            evidence = " ".join(" ".join(cur["evidence"]).split()) if cur["evidence"] is not None else None
+            items.append(Item(" ".join(" ".join(cur["text"]).split()), cur["ticked"], evidence, cur["number"]))
     for line in section_lines(text, heading) or []:
         m = ITEM_RE.match(line)
         if m:
             close()
-            block, checked = [line[m.end():]], m.group(1) != " "
-        elif block is not None and (not line.strip() or line[0] in " \t"):
-            block.append(line)
+            rest = line[m.end():]
+            n = NUMBER_RE.match(rest)
+            cur = {"text": [rest[n.end():] if n else rest], "ticked": m.group(1) != " ", "evidence": None, "number": int(n.group(1)) if n else None}
+        elif cur is not None and (not line.strip() or line[0] in " \t"):
+            if cur["evidence"] is None and line.strip().startswith(EVIDENCE):
+                cur["evidence"] = [line.strip()[len(EVIDENCE):]]
+            else:
+                (cur["text"] if cur["evidence"] is None else cur["evidence"]).append(line)
         else:
             close()
-            block = None
+            cur = None
     close()
     return items
+
+
+def item_hash(item: Item) -> str:
+    return hashlib.sha1(item.words.encode()).hexdigest()[:10]
+
+
+def checklist(text: str, heading: str = STEPS_HEADING) -> list[tuple[bool, str]]:
+    """The items under `heading`, `## Steps` by default: (ticked, hash). The hash is of the item's words, so a rewrap, a renumber, a tick, or an
+    evidence line leaves it, and a changed word moves it."""
+    return [(it.ticked, item_hash(it)) for it in checklist_items(text, heading)]
 
 
 def ticked(items: list[tuple[bool, str]]) -> int:
@@ -1274,12 +1320,12 @@ TRACKER_COMMIT = f"Commit the tracker, {ROOT_NAME}, in one commit."   # printed 
 PLACEHOLDERS = ("(what the creator wants to accomplish)", "(how we will know)")
 
 
-def give_goal_sections(d: Path) -> None:
-    """An idea being shaped gets the Goal and Done when it lacked, above its Description, for draft goal to fill."""
+def give_goal_sections(d: Path, items: list[Item]) -> None:
+    """An idea being shaped gets the Goal and Done when it lacked, above its Description: `items` for a task, an empty list for draft goal to fill."""
     page = safe_write_path(d.parent, d / "quest.md")
     fm, body = parse_page(page.read_text())
-    if not section_lines(body, "## Goal"):
-        page.write_text(render_page(fm, quest_body(*PLACEHOLDERS) + ("\n" + body.lstrip("\n") if body.strip() else "")))
+    if section_lines(body, "## Goal") is None:
+        page.write_text(render_page(fm, quest_body(PLACEHOLDERS[0], items) + ("\n" + body.lstrip("\n") if body.strip() else "")))
 
 
 def update_quest(d: Path, changes: dict) -> dict:
@@ -1341,7 +1387,10 @@ def cmd_start(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
             die(f"{fm['id']} has already started as a {fm.get('kind')}; start it without a shape")
         shape = shaped(fm, flags[kind_flag])
         if fm.get("kind") == "idea":
-            give_goal_sections(d)
+            items = [Item(str(fm.get("title", "")))] if flags[kind_flag] == "task" else []
+            give_goal_sections(d, items)
+            if items:
+                shape["done_when"] = [it.words for it in items]     # a task's one item is the creator's word, recorded as it is written
         if extra:
             shape[extras[extra][1]] = extras[extra][2]
         elif flags[kind_flag] == "quest":
@@ -1543,8 +1592,9 @@ def cmd_abandon(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
 
 
 def create_entry(title: str, kind: str, goal: str | None = None, done_when: str | None = None, description: str | None = None,
-                 source_id: str | None = None, extra: dict | None = None) -> tuple[Path, Path, dict]:
-    """Write a new entry to the backlog and the log: (project root, entry dir, frontmatter). `extra` adds frontmatter keys."""
+                 source_id: str | None = None, extra: dict | None = None, items: list[Item] | None = None) -> tuple[Path, Path, dict]:
+    """Write a new entry to the backlog and the log: (project root, entry dir, frontmatter). `extra` adds frontmatter keys. A task's Done when is
+    one item, `items` or the `done_when` text or the title, recorded at once; a chore's or quest's splits at semicolons and waits for its goal gate."""
     root = project_root()
     check_format(root)
     qdir = quests_dir(root)
@@ -1559,7 +1609,12 @@ def create_entry(title: str, kind: str, goal: str | None = None, done_when: str 
     if kind != "idea":
         fm.update(shaped(fm, kind, at))
     shaped_kind = kind != "idea"
-    body = quest_body(goal or PLACEHOLDERS[0] if shaped_kind else None, done_when or PLACEHOLDERS[1] if shaped_kind else None, description)
+    if kind == "task":
+        items = items or [Item(done_when or title)]
+        fm["done_when"] = [it.words for it in items]
+    elif shaped_kind:
+        items = split_done_when(done_when)
+    body = quest_body(goal or PLACEHOLDERS[0] if shaped_kind else None, items if shaped_kind else None, description)
     if source:
         sd, sfm = source
         fm["from"] = sfm["id"]
@@ -1610,7 +1665,9 @@ def cmd_record_task(rest: list[str]) -> None:
     shas = [resolved(root, ref) for ref in (start, end)] if sep and start and end else [None]
     if None in shas:
         die(f"--commits takes A..B, two commits git resolves in {root}: {args.commits}", 2)
-    root, d, fm = create_entry(args.title, "task", args.goal, extra={"commits": "..".join(shas)})   # the shas, which hold after the next commit
+    commits = "..".join(shas)                      # the shas, which hold after the next commit
+    root, d, fm = create_entry(args.title, "task", args.goal, extra={"commits": commits},
+                               items=[Item(args.title, True, f"commits {commits}")])
     at = now_iso()
     for name in ("implement", "evaluate goal"):
         fm = {**fm, "history": append_history(fm, name, at=at)}
