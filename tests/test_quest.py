@@ -1828,25 +1828,19 @@ def test_doctor_asks_for_no_settings_file(tmp_path, monkeypatch, capsys):
     assert e.value.code == 0 and "settings.json is" not in out and "settings.json does" not in out and "ok   settings.json carries no quest ask rules" in out
 
 
-def test_format_7_reads_as_is_and_the_header_moves_to_8(tmp_path, monkeypatch, capsys):
+def test_format_7_is_refused_and_doctor_moves_it_to_9(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     quest.main(["init"]); quest.main(["new", "Thing", "--task"]); _git_commit_all(tmp_path)
     log = tmp_path / "docs/quests/README.md"
     log.write_text(log.read_text().replace(f"format {quest.FORMAT}", "format 7"))
-    assert quest.FORMAT == 8
-    quest.main(["log"]); capsys.readouterr()                                  # a 7 header refuses nothing
+    assert quest.FORMAT == 9
     with pytest.raises(SystemExit) as e:
-        quest.main(["doctor"])
-    out = capsys.readouterr().out
-    assert e.value.code == 1 and "FAIL quest log header says format 7; this plugin writes 8 and nothing moves  (quest doctor --fix)" in out
-    assert "ok   every entry sits under the directory named for its state" in out
+        quest.main(["log"])
+    assert e.value.code == 2 and "this tracker is format 7; run: quest doctor --fix" in capsys.readouterr().err
     with pytest.raises(SystemExit) as e:
         quest.main(["doctor", "--fix"])
-    assert e.value.code == 0 and "format 8" in log.read_text()
-    log.write_text(log.read_text().replace("format 8", "format 7"))
-    qid = quest.load_quests(tmp_path / "docs/quests")[0][1]["id"]
-    quest.main([qid, "start"])                                                # any write rewrites the header
-    assert "format 8" in log.read_text()
+    assert e.value.code == 0 and "format 9" in log.read_text()
+    quest.main(["log"]); assert "Thing" in capsys.readouterr().out
 
 
 GOAL_WITH_READINESS = """# Goal
@@ -2207,3 +2201,70 @@ def test_log_shows_progress(tmp_path, monkeypatch, capsys):
     assert "steps" not in row("Idea") and "done when" not in row("Idea")
     assert "Progress" not in (qdir / "README.md").read_text()                     # a tick rewrites no log, so the generated log carries none
     quest.main([qid]); assert "done when: 0 of 1 ticked" in capsys.readouterr().out
+
+
+def _format_8(qdir):
+    """A format 8 tracker: prose Done when bodies and ideas with Goal sections, written the way format 8 wrote them."""
+    def page(qid, title, kind, state, body, history=None, **extra):
+        d = _make(qdir, qid, title, kind=kind, state=state, history=history, **extra)
+        p = d / "quest.md"; fm, _ = quest.parse_page(p.read_text()); p.write_text(quest.render_page(fm, body))
+        return d
+    old_goal = lambda goal, dw: f"## Goal\n\n{goal}\n\n## Done when\n\n{dw}\n"
+    gate = [quest.entry(STAMP, "backlog"), quest.entry(STAMP, "draft goal"), quest.entry(STAMP, "review goal")]
+    made = {
+        "idea": page("2609010001-aa", "Idea", "idea", "backlog", old_goal("the creator's own words", "(how we will know)")),
+        "blank": page("2609010002-bb", "Blank", "idea", "backlog", old_goal("(what the creator wants to accomplish)", "(how we will know)")),
+        "early": page("2609010003-cc", "Early", "quest", "draft goal", old_goal("g", "it parses; it prints")),
+        "past": page("2609010004-dd", "Past", "chore", "backlog", old_goal("g", "a; b; c"), history=gate + [quest.entry(STAMP, "backlog")], resume="plan"),
+        "task": page("2609010005-ee", "Task", "task", "implement", old_goal("g", "(how we will know)")),
+        "release": page("2609010006-ff", "Release", "quest", "release", old_goal("g", "x; y"),
+                        history=gate + [quest.entry(STAMP, "evaluate goal"), quest.entry("2026-11-20T10:00:00Z", "release")]),
+        "steps": page("2609010007-gg", "Steps", "quest", "implement", old_goal("g", "z"), history=gate + [quest.entry(STAMP, "implement")]),
+        "done": page("2609010008-hh", "Done", "quest", "completed", old_goal("g", "one; two")),
+    }
+    plan = "## Steps\n\n- [ ] 1. a step\n- [x] 2. another\n"
+    (made["steps"] / "plan.md").write_text(plan)
+    old = [quest.old_step_hash(it) for it in quest.checklist_items(plan)]
+    p = made["steps"] / "quest.md"; fm, body = quest.parse_page(p.read_text()); p.write_text(quest.render_page({**fm, "checklist": old}, body))
+    _log_header(qdir, 8)
+    return made
+
+
+def test_format_8_refused_until_doctor_fix(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    _format_8(qdir)
+    for argv in (["log"], ["2609010003-cc"], ["new", "x"]):
+        with pytest.raises(SystemExit) as e:
+            quest.main(argv)
+        assert e.value.code == 2 and "this tracker is format 8; run: quest doctor --fix" in capsys.readouterr().err, argv
+
+
+def test_doctor_converts_open_entries_by_kind_and_place(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    made = _format_8(qdir)
+    before = {k: (d / "quest.md").read_text() for k, d in made.items()}
+    with pytest.raises(SystemExit):
+        quest.main(["doctor"])
+    out = capsys.readouterr().out
+    assert "FAIL tracker is format 8; 7 entries convert to a Done when checklist  (quest doctor --fix)" in out
+    assert "     2609010004-dd chore at plan: 3 items, recorded\n" in out and "2609010008-hh" not in out
+    assert {k: (d / "quest.md").read_text() for k, d in made.items()} == before          # the report writes nothing
+    with pytest.raises(SystemExit):                                              # rows this fixture does not set up, CLAUDE.md and git, still fail
+        quest.main(["doctor", "--fix"])
+    assert "format 9" in (qdir / "README.md").read_text() and "quest.md files valid" in capsys.readouterr().out
+    text = lambda k: (_at(qdir, quest.parse_page(before[k])[0]["id"]) / "quest.md").read_text()
+    fm = lambda k: _fm(_at(qdir, quest.parse_page(before[k])[0]["id"]))
+    assert "## Description\n\nthe creator's own words\n" in text("idea") and "## Goal" not in text("idea") and "## Done when" not in text("idea")
+    assert "## Description" not in text("blank") and "## Goal" not in text("blank")       # a placeholder is not the creator's words
+    assert "- [ ] 1. it parses\n- [ ] 2. it prints\n" in text("early") and "done_when" not in fm("early")
+    assert fm("past")["done_when"] == ["a", "b", "c"]
+    assert "- [ ] 1. Task\n" in text("task") and fm("task")["done_when"] == ["Task"]
+    assert "- [x] 1. x\n  Evidence: accepted at evaluate goal on 2026-11-20, before format 9\n" in text("release")
+    assert fm("steps")["checklist"] == [h for _, h in quest.checklist((_at(qdir, "2609010007-gg") / "plan.md").read_text())]
+    quest.main(["2609010007-gg"]); assert "changed since accepted" not in capsys.readouterr().out
+    assert text("done") == before["done"]                                                # a finished entry is left alone
+    with pytest.raises(SystemExit) as e:
+        quest.main(["doctor"])
+    assert "tracker is format" not in capsys.readouterr().out                           # converted once; a second run finds nothing

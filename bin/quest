@@ -29,7 +29,7 @@ from pathlib import Path
 
 import yaml
 
-FORMAT = 8                                   # 8: ideas and tasks as kinds, the brief, and the checklist key; nothing moved, so 7 reads as is
+FORMAT = 9                                   # 9: the Done when is a checklist recorded at the goal gate; 7 and 8 convert with doctor --fix
 ROOT_NAME = "docs/quests"
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 # Lowercase alphanumerics without the characters that read alike: 0 1 i l o.
@@ -682,6 +682,8 @@ def check_format(root: Path) -> None:
         die(f"this tracker is format {found if found is not None and found < 6 else 'below 6'}; {SUB6}", 2)
     if at_root(qdir) or found == 6:
         die(f"this tracker is format 6; {F6}", 2)
+    if found in (7, 8):
+        die(f"this tracker is format {found}; {F6}", 2)
 
 
 # --- init and doctor --------------------------------------------------------
@@ -888,6 +890,110 @@ def regenerate_tracker(root: Path) -> None:
     if pre6:
         die(f"{plural(pre6, 'quest.md file')} {'predates' if pre6 == 1 else 'predate'} format 6; {SUB6}", 2)
     place_entries(root)                # writes the log too
+    convert_entries(root)              # a format 6 tracker's open entries also take the format 9 Done when
+
+
+def old_step_hash(it: Item) -> str:
+    """A step's hash under format 8, whose words kept the `N.` number and the evidence line."""
+    words = f"{f'{it.number}. ' if it.number is not None else ''}{it.text}{f' {EVIDENCE} {it.evidence}' if it.evidence else ''}"
+    return hashlib.sha1(" ".join(words.split()).encode()).hexdigest()[:10]
+
+
+def without_sections(body: str, headings: tuple[str, ...]) -> str:
+    """`body` with each named `## ` section, heading and lines, removed."""
+    for heading in headings:
+        lines = section_lines(body, heading)
+        if lines is None:
+            continue
+        text = "\n".join([heading, *lines])
+        body = body.replace(text, "", 1)
+    return re.sub(r"\n{3,}", "\n\n", body).strip("\n") + "\n" if body.strip() else ""
+
+
+def place_of(fm: dict) -> str:
+    """Where an entry stands: its state, or the state it resumes at from the backlog."""
+    return str(fm.get("resume") or fm.get("state")) if fm.get("state") == BACKLOG else str(fm.get("state"))
+
+
+def past_goal_gate(fm: dict) -> bool:
+    place = place_of(fm)
+    return (any(e.get("state") == "review goal" for e in fm.get("history") or []) and place in BY_NAME
+            and STATES.index(BY_NAME[place]) > STATES.index(BY_NAME["review goal"]))
+
+
+def conversion(d: Path, fm: dict) -> tuple[str, dict, str] | None:
+    """One open entry's move to format 9: (what changes, frontmatter changes, new body), or None when it has nothing to convert."""
+    page = d / "quest.md"
+    _, body = parse_page(page.read_text())
+    kind = fm.get("kind")
+    if kind == "idea":
+        goal = section_lines(body, "## Goal")
+        if goal is None and section_lines(body, DONE_HEADING) is None:
+            return None
+        words = "\n".join(goal or []).strip()
+        keep = words and words != PLACEHOLDERS[0] and section_lines(body, "## Description") is None
+        rest = without_sections(body, ("## Goal", DONE_HEADING))
+        new = (f"## Description\n\n{words}\n" + ("\n" + rest if rest else "")) if keep else rest
+        return ("Goal text to Description; " if keep else "") + "Goal and Done when removed", {}, new
+    lines = section_lines(body, DONE_HEADING)
+    changes: dict = {}
+    what: list[str] = []
+    if lines is not None and not any(ITEM_RE.match(l) for l in lines):
+        prose = " ".join("\n".join(lines).split())
+        items = [] if prose in ("", PLACEHOLDERS[1]) else split_done_when(prose)
+        if kind == "task" and not items:
+            items = [Item(str(fm.get("title", "")))]
+        place = place_of(fm)
+        if place == "release":
+            at = next((str(e.get("at", ""))[:10] for e in reversed(fm.get("history") or []) if e.get("state") == "release"), "")
+            for it in items:
+                it.ticked, it.evidence = True, f"accepted at evaluate goal on {at}, before format 9"
+        record = kind == "task" or past_goal_gate(fm)
+        if record and items:
+            changes["done_when"] = [it.words for it in items]
+        section_text = "\n".join([DONE_HEADING, *lines])
+        body = body.replace(section_text, f"{DONE_HEADING}\n\n{render_items(items)}".rstrip("\n") + "\n", 1)
+        what.append(f"{plural(len(items), 'item')}" + (", recorded" if changes else "") + (", ticked" if place == "release" and items else ""))
+    if fm.get("checklist"):
+        steps = checklist_items(checklist_text(d, fm))
+        old = {old_step_hash(it): item_hash(it) for it in steps}
+        rehashed = [old.get(h, h) for h in fm["checklist"]]
+        if rehashed != list(fm["checklist"]):
+            changes["checklist"] = rehashed
+            what.append("steps rehashed")
+    if not what:
+        return None
+    return f"{kind} at {place_of(fm)}: " + "; ".join(what), changes, body
+
+
+def conversion_moves(qdir: Path) -> list[tuple[Path, dict, tuple[str, dict, str]]]:
+    """The open entries that convert, each with its move."""
+    out = []
+    for d, fm in load_quests(qdir):
+        if fm.get("state") in FINISHED or predates_format_6(fm):
+            continue
+        move = conversion(d, fm)
+        if move:
+            out.append((d, fm, move))
+    return out
+
+
+def convert_entries(root: Path) -> None:
+    """Write each open entry's format 9 move; finished entries are left as they are."""
+    for d, fm, (what, changes, body) in conversion_moves(tracker_gate(root)):
+        page = safe_write_path(d.parent, d / "quest.md")
+        page.write_text(render_page({**fm, **changes}, body))
+        print(f"quest: {fm['id']} {what}", file=sys.stderr)
+
+
+def convert_tracker(root: Path) -> None:
+    """The doctor's repair for a format 7 or 8 tracker: convert the open entries to a Done when checklist, then write the format 9 log."""
+    qdir = tracker_gate(root)
+    found = read_format(qdir)
+    if found is not None and found > FORMAT:
+        die(f"refusing to rewrite a log written by a newer questlog (format {found}, this is {FORMAT}); update the plugin", 2)
+    convert_entries(root)
+    place_entries(root)                # writes the log at this format
 
 
 def doctor_checks(root: Path) -> list[Row]:
@@ -913,14 +1019,15 @@ def doctor_checks(root: Path) -> list[Row]:
         n = len(root_entries)
         label = f"tracker is format 6 ({entries(n)} at the root of {ROOT_NAME})" if found != FORMAT else f"{entries(n)} {'sits' if n == 1 else 'sit'} at the root of {ROOT_NAME} under a format {FORMAT} log"
         rows.append(row(False, label, "quest doctor --fix", regenerate_tracker, tuple(f"{fm['id']} -> {bucket(fm)}/" for _, fm in root_entries)))
+    elif found in (7, 8):
+        moves = tuple(f"{fm['id']} {what}" for _, fm, (what, _, _) in conversion_moves(qdir))
+        rows.append(row(False, f"tracker is format {found}; {entries(len(moves))} convert{'s' if len(moves) == 1 else ''} to a Done when checklist",
+                        "quest doctor --fix", convert_tracker, moves))
     elif found is None:
         rows.append(row(False, "quest log exists", "quest doctor --fix", regenerate_tracker))
-    elif found == 7:
-        # 7 reads as is; the header is rewritten so an older plugin refuses a tracker that now holds ideas, tasks, and checklists
-        rows.append(row(False, f"quest log header says format 7; this plugin writes {FORMAT} and nothing moves", "quest doctor --fix", regenerate_tracker))
     else:
         rows.append(row(True, f"quest log format {found}"))
-    format_ok = rows[-1][0] or found == 7
+    format_ok = rows[-1][0] or found in (7, 8)
     if format_ok:
         out_of_place = misplaced(qdir)
         detail = "; ".join(f"{fm['id']} ({d.parent.name}/ -> {bucket(fm)}/)" for d, fm in out_of_place)
