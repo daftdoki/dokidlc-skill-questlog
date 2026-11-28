@@ -101,11 +101,11 @@ anything moves.
   an idea as a quest or ignoring the checklist.
 - Format 9 made the Done when in `quest.md` a checklist, recorded in the
   `done_when` key at the goal gate. A format 7 or 8 tracker is refused
-  until `doctor --fix` runs `convert_tracker`: an idea's Goal text moves
-  to its Description, a prose Done when splits at semicolons into items,
-  recorded for a task and past the goal gate, and ticked at release, and a recorded
-  `checklist` is rehashed, since a step's words no longer hold its number
-  or its evidence.
+  until `doctor --fix` runs `convert_tracker`. An idea's Goal text moves
+  to its Description. A prose Done when splits at semicolons into items;
+  a task's and an entry's past the goal gate are recorded, and an entry
+  at release has its items ticked. A recorded `checklist` is rehashed,
+  since a step's words no longer hold its number or its evidence.
 
 The format number is read from the log header, but what a format changes
 lives in `quest.md` or in where it sits. `check_format` runs on every
