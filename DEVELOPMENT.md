@@ -99,12 +99,20 @@ anything moves.
   and the header is rewritten on the next write or at `doctor --fix`; the
   bump exists so an older plugin refuses the tracker instead of starting
   an idea as a quest or ignoring the checklist.
+- Format 9 made the Done when in `quest.md` a checklist, recorded in the
+  `done_when` key at the goal gate. A format 7 or 8 tracker is refused
+  until `doctor --fix` runs `convert_tracker`: an idea's Goal text moves
+  to its Description, a prose Done when splits at semicolons into items,
+  recorded past the goal gate and ticked at release, and a recorded
+  `checklist` is rehashed, since a step's words no longer hold its number
+  or its evidence. The format 6 repair runs the same conversion after it
+  places the entries.
 
 The format number is read from the log header, but what a format changes
 lives in `quest.md` or in where it sits. `check_format` runs on every
 verb but doctor and refuses a tracker it cannot use: a header above
 `FORMAT`; a header of 6, or any bucketed entry directly under
-`docs/quests/` (`at_root`); or a header below 6, or any page
+`docs/quests/` (`at_root`); a header of 7 or 8; or a header below 6, or any page
 `predates_format_6` marks (the format 5 shape, or an older stamp). With
 no header, or a foreign `README.md`, the pages and their places decide.
 The doctor reports the same cases as rows; the format 6 row lists the

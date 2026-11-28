@@ -1992,6 +1992,8 @@ def test_capture_keeps_the_creators_words(tmp_path, monkeypatch, capsys):
     quest.main([qid, "start", "--chore"])
     body = (_at(qdir, qid) / "quest.md").read_text().split("---", 2)[2]
     assert body.index("## Goal") < body.index("## Done when") < body.index("## Description") and "warm it" in body
+    done = body.split("## Done when\n", 1)[1].split("## Description", 1)[0]
+    assert done.strip() == "" and "(how we will know)" not in body                  # an empty list for draft goal to fill
 
 
 def test_start_task_creates_and_starts_in_one_call(tmp_path, monkeypatch, capsys):
@@ -2219,6 +2221,7 @@ def _format_8(qdir):
         "task": page("2609010005-ee", "Task", "task", "implement", old_goal("g", "(how we will know)")),
         "release": page("2609010006-ff", "Release", "quest", "release", old_goal("g", "x; y"),
                         history=gate + [quest.entry(STAMP, "evaluate goal"), quest.entry("2026-11-20T10:00:00Z", "release")]),
+        "evaluate": page("2609010010-kk", "Evaluate", "chore", "evaluate goal", old_goal("g", "p; q"), history=gate + [quest.entry(STAMP, "evaluate goal")]),
         "steps": page("2609010007-gg", "Steps", "quest", "implement", old_goal("g", "z"), history=gate + [quest.entry(STAMP, "implement")]),
         "done": page("2609010008-hh", "Done", "quest", "completed", old_goal("g", "one; two")),
     }
@@ -2248,7 +2251,7 @@ def test_doctor_converts_open_entries_by_kind_and_place(tmp_path, monkeypatch, c
     with pytest.raises(SystemExit):
         quest.main(["doctor"])
     out = capsys.readouterr().out
-    assert "FAIL tracker is format 8; 7 entries convert to a Done when checklist  (quest doctor --fix)" in out
+    assert "FAIL tracker is format 8; 8 entries convert to a Done when checklist  (quest doctor --fix)" in out
     assert "     2609010004-dd chore at plan: 3 items, recorded\n" in out and "2609010008-hh" not in out
     assert {k: (d / "quest.md").read_text() for k, d in made.items()} == before          # the report writes nothing
     with pytest.raises(SystemExit):                                              # rows this fixture does not set up, CLAUDE.md and git, still fail
@@ -2264,7 +2267,53 @@ def test_doctor_converts_open_entries_by_kind_and_place(tmp_path, monkeypatch, c
     assert "- [x] 1. x\n  Evidence: accepted at evaluate goal on 2026-11-20, before format 9\n" in text("release")
     assert fm("steps")["checklist"] == [h for _, h in quest.checklist((_at(qdir, "2609010007-gg") / "plan.md").read_text())]
     quest.main(["2609010007-gg"]); assert "changed since accepted" not in capsys.readouterr().out
+    assert "- [ ] 1. p\n- [ ] 2. q\n" in text("evaluate") and fm("evaluate")["done_when"] == ["p", "q"]   # unticked: the agent ticks them
+    page = _at(qdir, "2609010004-dd") / "quest.md"
+    page.write_text(page.read_text().replace("- [ ] 3. c\n", "- [ ] 3. c\n- [ ] 4. d\n"))
+    assert quest.done_when_change(_at(qdir, "2609010004-dd"), fm("past")) == (["a", "b", "c"], ["a", "b", "c", "d"])   # an added item is a change
     assert text("done") == before["done"]                                                # a finished entry is left alone
     with pytest.raises(SystemExit) as e:
         quest.main(["doctor"])
     assert "tracker is format" not in capsys.readouterr().out                           # converted once; a second run finds nothing
+
+
+def test_skip_at_an_agent_gate_names_next_confirmed(tmp_path, monkeypatch, capsys):
+    qdir, qid = _quest_at_review_goal(tmp_path, monkeypatch, ("a", "b"))
+    quest.main([qid, "accept"])                                                   # now at research, an agent gate
+    page = _at(qdir, qid) / "quest.md"; page.write_text(page.read_text().replace("2. b", "2. b changed")); capsys.readouterr()
+    with pytest.raises(SystemExit):
+        quest.main([qid, "skip"])
+    assert f"quest {qid} next --confirmed" in capsys.readouterr().err
+    with pytest.raises(SystemExit):                                               # accept at an agent gate refuses before it records anything
+        quest.main([qid, "accept", "--confirmed"])
+    assert "agent's gate" in capsys.readouterr().err and _fm(_at(qdir, qid))["done_when"] == ["a", "b"]
+
+
+def test_conversion_keeps_goal_text_beside_a_description(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    d = _make(qdir, "2609010009-jj", "Both", kind="idea", state="backlog")
+    p = d / "quest.md"; fm, _ = quest.parse_page(p.read_text())
+    p.write_text(quest.render_page(fm, "## Goal\n\nreal goal words\n\n## Done when\n\n(how we will know)\n\n## Description\n\nthe description\n"))
+    _log_header(qdir, 8)
+    with pytest.raises(SystemExit):
+        quest.main(["doctor", "--fix"])
+    text = p.read_text()
+    assert "## Description\n\nreal goal words\n\nthe description\n" in text and "## Goal" not in text and not text.endswith("\n\n")
+
+
+def test_format_6_converts_after_placing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    d = _make(qdir, "2609011000-aa", "At plan", state="plan", bucket="")
+    p = d / "quest.md"; fm, _ = quest.parse_page(p.read_text())
+    p.write_text(quest.render_page(fm, "## Goal\n\ng\n\n## Done when\n\nit parses; it prints\n"))
+    _log_header(qdir, 6)
+    with pytest.raises(SystemExit):
+        quest.main(["doctor"])
+    out = capsys.readouterr().out
+    assert "     2609011000-aa -> active/\n" in out and "     2609011000-aa quest at plan: 2 items\n" in out
+    with pytest.raises(SystemExit):
+        quest.main(["doctor", "--fix"])
+    text = (qdir / "active" / d.name / "quest.md").read_text()
+    assert "- [ ] 1. it parses\n- [ ] 2. it prints\n" in text and not text.endswith("\n\n") and "format 9" in (qdir / "README.md").read_text()

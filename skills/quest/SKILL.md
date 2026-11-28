@@ -84,7 +84,7 @@ file either way.
 | review plan | | `references/plan.md` | `questlog:review-plan` | `plan-review.md` | agent |
 | implement | commits, deviations in `plan.md` | `references/implement.md` | | | agent |
 | review implementation | | `references/implement.md` | `questlog:review-implement` | `implement-review.md` | agent |
-| evaluate goal | the result, against Done when | `references/review.md` | `questlog:review-result` | `result-review.md` | creator |
+| evaluate goal | the result, each Done when item ticked with evidence | `references/review.md` | `questlog:review-result` | `result-review.md` | creator |
 | release | the Release items, each ticked | `references/review.md` | | | agent |
 
 `quest ID` and `quest ID start` print `guidance:` with the reference to

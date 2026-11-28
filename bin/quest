@@ -931,9 +931,12 @@ def conversion(d: Path, fm: dict) -> tuple[str, dict, str] | None:
         if goal is None and section_lines(body, DONE_HEADING) is None:
             return None
         words = "\n".join(goal or []).strip()
-        keep = words and words != PLACEHOLDERS[0] and section_lines(body, "## Description") is None
+        keep = bool(words) and words != PLACEHOLDERS[0]
         rest = without_sections(body, ("## Goal", DONE_HEADING))
-        new = (f"## Description\n\n{words}\n" + ("\n" + rest if rest else "")) if keep else rest
+        if keep and section_lines(rest, "## Description") is not None:
+            new = rest.replace("## Description\n\n", f"## Description\n\n{words}\n\n", 1)    # the Goal's words lead the Description
+        else:
+            new = (f"## Description\n\n{words}\n" + ("\n" + rest if rest else "")) if keep else rest
         return ("Goal text to Description; " if keep else "") + "Goal and Done when removed", {}, new
     lines = section_lines(body, DONE_HEADING)
     changes: dict = {}
@@ -953,6 +956,7 @@ def conversion(d: Path, fm: dict) -> tuple[str, dict, str] | None:
             changes["done_when"] = [it.words for it in items]
         section_text = "\n".join([DONE_HEADING, *lines])
         body = body.replace(section_text, f"{DONE_HEADING}\n\n{render_items(items)}".rstrip("\n") + "\n", 1)
+        body = re.sub(r"\n{3,}", "\n\n", body).rstrip("\n") + "\n"
         what.append(f"{plural(len(items), 'item')}" + (", recorded" if changes else "") + (", ticked" if place == "release" and items else ""))
     if fm.get("checklist"):
         steps = checklist_items(checklist_text(d, fm))
@@ -1018,7 +1022,8 @@ def doctor_checks(root: Path) -> list[Row]:
     elif root_entries or found == 6:
         n = len(root_entries)
         label = f"tracker is format 6 ({entries(n)} at the root of {ROOT_NAME})" if found != FORMAT else f"{entries(n)} {'sits' if n == 1 else 'sit'} at the root of {ROOT_NAME} under a format {FORMAT} log"
-        rows.append(row(False, label, "quest doctor --fix", regenerate_tracker, tuple(f"{fm['id']} -> {bucket(fm)}/" for _, fm in root_entries)))
+        detail = tuple(f"{fm['id']} -> {bucket(fm)}/" for _, fm in root_entries) + tuple(f"{fm['id']} {what}" for _, fm, (what, _, _) in conversion_moves(qdir))
+        rows.append(row(False, label, "quest doctor --fix", regenerate_tracker, detail))
     elif found in (7, 8):
         moves = tuple(f"{fm['id']} {what}" for _, fm, (what, _, _) in conversion_moves(qdir))
         rows.append(row(False, f"tracker is format {found}; {entries(len(moves))} convert{'s' if len(moves) == 1 else ''} to a Done when checklist",
@@ -1551,7 +1556,7 @@ def cmd_next(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     s = require_at_state(fm)
     if s.creator:
         die(f"{fm['id']} is at {s.name}, a creator gate; on the creator's word run: quest {fm['id']} accept")
-    record = check_done_when(d, fm, "next", bool(rest))
+    record = check_done_when(d, fm, s, "next", bool(rest))
     file = file_for(s, fm)
     if file and not (d / file).is_file():
         die(f"{d.name}/{file} does not exist yet")
@@ -1656,12 +1661,13 @@ def change_lines(change: tuple[list[str], list[str]]) -> str:
     return f"was:\n{listing(was)}\nnow:\n{listing(now)}"
 
 
-def check_done_when(d: Path, fm: dict, verb: str, confirmed: bool) -> dict:
-    """Stop on a Done when changed since the goal gate; with the creator's --confirmed, print the change and return it to record."""
+def check_done_when(d: Path, fm: dict, s: State, verb: str, confirmed: bool) -> dict:
+    """Stop on a Done when changed since the goal gate; with the creator's --confirmed, print the change and return it to record. The clearing
+    verb follows the gate: `next --confirmed` at an agent gate, `accept --confirmed` at a creator gate."""
     change = done_when_change(d, fm)
     if not change:
         return {}
-    clear = "accept" if verb == "skip" else verb
+    clear = "accept" if s.creator else "next"
     if confirmed and verb != "skip":
         print(f"done when: the creator's word records the changed items\n{change_lines(change)}")
         return {"done_when": change[1]}
@@ -1697,13 +1703,13 @@ def cmd_accept(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     if rest not in ([], ["--confirmed"]):
         die(f"accept takes --confirmed or nothing: {' '.join(rest)}", 2)
     s = require_at_state(fm)
-    record = check_done_when(d, fm, "accept", bool(rest))
     if fm.get("kind") == "task" and s.name == "implement":
         # a task closes from implement in one call: evaluate goal is passed through on the same word of the creator
         history, mid = advance(d, fm, s.name)
         fm, s = {**fm, "history": append_history({**fm, "history": history}, mid)}, BY_NAME[mid]
     if not s.creator:
         die(f"{fm['id']} is at {s.name}, the agent's gate; run: quest {fm['id']} next")
+    record = check_done_when(d, fm, s, "accept", bool(rest))
     if s.name == "evaluate goal" and fm.get("prototype") and not learned(d):
         die(f"{fm['id']} is a prototype; write what was learned under {LEARNED} in quest.md before the creator accepts")
     refuse_early_release(s, fm, checklist_text(d, fm))
@@ -1759,7 +1765,7 @@ def cmd_skip(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     s = require_at_state(fm)
     if not s.skippable:
         die(f"{s.name} cannot be skipped")
-    check_done_when(d, fm, "skip", False)
+    check_done_when(d, fm, s, "skip", False)
     record = goal_gate_record(d, fm, s)
     at = now_iso()
     history = append_history(fm, s.name, skipped=True, at=at)
