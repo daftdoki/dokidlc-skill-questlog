@@ -93,7 +93,21 @@ STATES = (
           "Do each item under ## Release in plan.md, tick it, then run: quest {id} next",
           applies=lambda d, fm: bool(release_items(d, fm)), absent="no Release items"),
 )
-BY_NAME = {s.name: s for s in STATES}
+# An idea may pass these two before the machine: it has no kind yet, so they stand apart from STATES and no kind skips them.
+IDEA_STATES = (
+    State("explore", "idea.md", False, "review-idea", "idea-review.md", "explore.md", "exploring",
+          "Explore with the creator as references/explore.md says, recording into idea.md; dispatch the cold read "
+          "once the Breadth is ticked; then run: quest {id} next"),
+    State("choose workflow", None, False, None, None, "explore.md", "choosing the workflow",
+          "Show the creator idea.md's Why, Case against, the assumed: Evidence lines, and Verdict, ask their appetite, then ask which one; "
+          "run it on their word:", creator=True),
+)
+ALL_STATES = IDEA_STATES + STATES
+BY_NAME = {s.name: s for s in ALL_STATES}
+IDEA_HEADINGS = ("## Breadth", "## Open")       # the checklists explore ends on
+BREADTH = ("the why", "why now", "anti-goals", "prior art", "what exists today", "the options", "the case against")
+IDEA_SKELETON = "# Idea: {title}\n\n## Why\n\n## Breadth\n\n" + "".join(f"- [ ] {n}. {a}\n" for n, a in enumerate(BREADTH, 1)) + \
+    "\n## Open\n\n## Options\n\n## Case against\n\n## Questions and answers\n\n## Verdict\n"
 # What each kind passes over, written into the history as skipped entries when the entry is shaped. The history is the record:
 # a chore opened before the brief carries only the research and design skips, so it still writes goal.md and plan.md.
 KIND_SKIPS = {
@@ -114,8 +128,6 @@ PROTOTYPE_SAY = {"implement": "Build the throwaway on a branch named after the i
                               "under ## Learned in quest.md, one paragraph, tick the Done when item in quest.md and write an indented Evidence: line under it, which can name the paragraph, show the creator the commits, and ask: is it done? On their word, "
                               "run: quest {id} accept",
                  "evaluate goal": "Write what was learned under ## Learned in quest.md, tick the Done when item in quest.md and write an indented Evidence: line under it, show the creator the commits, and ask: is it done? On their word, run: quest {id} accept"}
-EXPLORE_SAY = "Explore with the creator as references/goal.md says, write goal.md, then run: quest {id} next"
-INTERVIEWS = ("define", "explore")               # how deep the goal interview goes for a quest; recorded as `interview:` at start
 LEARNED = "## Learned"                           # the paragraph a prototype's evaluate goal needs in quest.md
 REVIEW_OF = {"research": "review research", "design": "review design"}   # skipping the key skips the value too
 
@@ -144,7 +156,8 @@ USAGE = """Usage:
   quest init                     create docs/quests and the CLAUDE.md paragraph; drop stale quest ask rules
 
   quest ID [show]                show a quest: its page, files, state, and guidance (id prefix ok)
-  quest ID start [--task [--prototype] | --chore | --quest [--define|--explore]]   leave the backlog; an idea needs its workflow; a deferred entry resumes
+  quest ID explore               explore an idea before its workflow is chosen: from the backlog, or back from choose workflow; writes idea.md
+  quest ID start [--task [--prototype] | --chore | --quest [--define]]   leave the backlog or choose workflow; an idea needs its workflow; a deferred entry resumes
   quest ID notify [TEXT]         the state line, and a desktop notification where the platform has one
   quest ID defer                 back to the backlog; the state is kept
   quest ID next [--confirmed]    the current state is done; enter the next one; refuses at a creator gate
@@ -154,9 +167,10 @@ USAGE = """Usage:
   quest ID rename "Title"        a new title and directory name; lists the files that cite the old name
 
 States, in order: {states}
+An idea may pass {ideas} first.
 An entry sits under docs/quests/active/, backlog/, completed/, or abandoned/; the verbs move it.
-init, new, start-task, record-task, start, defer, skip, accept, abandon, and rename are run on the creator's word; next is the agent's.
-""".format(states=", ".join(s.name for s in STATES))
+init, new, start-task, record-task, explore, start, defer, skip, accept, abandon, and rename are run on the creator's word; next is the agent's.
+""".format(states=", ".join(s.name for s in STATES), ideas=" and ".join(s.name for s in IDEA_STATES))
 
 
 # --- where ------------------------------------------------------------------
@@ -427,8 +441,15 @@ def skipped(fm: dict) -> set[str]:
     return {str(e.get("state")) for e in fm.get("history") or [] if isinstance(e, dict) and e.get("skipped")}
 
 
+def is_idea_state(name: str) -> bool:
+    return any(s.name == name for s in IDEA_STATES)
+
+
 def successor(fm: dict, name: str) -> str:
-    """The next state after `name` that carries no skipped entry, or completed past the last one."""
+    """The next state after `name` that carries no skipped entry, or completed past the last one. Explore leads to choose workflow, which
+    `start` leaves, not `next`, so it leads to itself."""
+    if is_idea_state(name):
+        return "choose workflow"
     names = [s.name for s in STATES]
     skip = skipped(fm)
     for later in names[names.index(name) + 1 :]:
@@ -511,6 +532,50 @@ def resolve(qdir: Path, prefix: str) -> tuple[Path, dict]:
     return matches[0]
 
 
+def workflow_cost(kind: str) -> str:
+    """The documents and creator gates a kind passes through, from STATES and KIND_SKIPS: `1 document, 2 gates`."""
+    fm = shaped({"history": []}, kind)
+    skip = skipped(fm)
+    docs = {file_for(s, fm) for s in STATES if s.name not in skip and file_for(s, fm)}
+    gates = sum(1 for s in STATES if s.creator and s.name not in skip)
+    return f"{plural(len(docs), 'document') if docs else 'no document'}, {plural(gates, 'gate')}"
+
+
+def typical_time(quests: list[tuple[Path, dict]], kind: str, prototype: bool) -> str:
+    """The median days from the first state after the backlog to completion over the tracker's completed entries of the kind."""
+    days = []
+    for _, fm in quests:
+        if fm.get("state") != COMPLETED or fm.get("kind") != kind or bool(fm.get("prototype")) != prototype:
+            continue
+        rows = [e for e in fm.get("history") or [] if isinstance(e, dict) and not e.get("skipped")]
+        start = next((e.get("at") for e in rows if e.get("state") != BACKLOG), None)
+        end = next((e.get("at") for e in reversed(rows) if e.get("state") == COMPLETED), None)
+        try:
+            days.append((datetime.fromisoformat(str(end).replace("Z", "+00:00")) - datetime.fromisoformat(str(start).replace("Z", "+00:00"))).total_seconds() / 86400)
+        except ValueError:
+            continue
+    if len(days) < 3:
+        return "no history yet"
+    days.sort()
+    mid = len(days) // 2
+    median = days[mid] if len(days) % 2 else (days[mid - 1] + days[mid]) / 2
+    return f"median {median:.1f} days (n={len(days)})"
+
+
+def workflow_rows(qdir: Path) -> list[tuple[str, str, str, str]]:
+    """One row per answer at choose workflow: (answer, cost, typical time, the flags or verb). The command is completed by workflow_table."""
+    quests = load_quests(qdir)
+    rows = [(name, workflow_cost(kind), typical_time(quests, kind, proto), flags)
+            for name, kind, proto, flags in (("task", "task", False, "start --task"), ("prototype", "task", True, "start --task --prototype"),
+                                             ("chore", "chore", False, "start --chore"), ("quest", "quest", False, "start --quest"))]
+    return rows + [("defer", "back to the backlog", "", "defer"), ("abandon", "with the reason", "", 'abandon "reason"'),
+                   ("explore", "more questions first", "", "explore")]
+
+
+def workflow_table(qid: str, qdir: Path, defer: bool = True) -> str:
+    return "\n".join(f"  {a:<10} {c:<24} {t:<24} quest {qid} {cmd}" for a, c, t, cmd in workflow_rows(qdir) if defer or a != "defer")
+
+
 def say(fm: dict) -> str:
     """The one state line: where the entry is, and what happens next."""
     qid = fm["id"]
@@ -521,15 +586,17 @@ def say(fm: dict) -> str:
         text = TASK_SAY.get(s.name, s.say) if fm.get("kind") == "task" else s.say
         if fm.get("prototype"):
             text = PROTOTYPE_SAY.get(s.name, text)
-        if s.name == "draft goal" and fm.get("interview") == "explore":
-            text = EXPLORE_SAY
         if is_brief(fm):
             text = text.replace("goal.md", BRIEF).replace("goal-review.md", BRIEF_RECORD).replace("plan.md", BRIEF)
-        return f"{qid} is at {s.name}. " + text.format(id=qid, next=doing)
+        line = f"{qid} is at {s.name}. " + text.format(id=qid, next=doing)
+        return line + "\n" + workflow_table(qid, quests_dir(project_root())) if s.name == "choose workflow" else line
+    if fm.get("state") == BACKLOG and fm.get("resume") == "explore":
+        return f"{qid} is in the backlog, to resume at explore. Resume it with: quest {qid} explore"
     if fm.get("state") == BACKLOG and fm.get("resume"):
         return f"{qid} is in the backlog, to resume at {fm['resume']}. Start it with: quest {qid} start"
     if fm.get("state") == BACKLOG and fm.get("kind") == "idea":
-        return f"{qid} is in the backlog as an idea. Choose its workflow and start it with: quest {qid} start --task, --chore, or --quest"
+        return (f"{qid} is in the backlog as an idea. Explore it, or choose its workflow on the creator's word:\n"
+                + workflow_table(qid, quests_dir(project_root()), defer=False))
     if fm.get("state") == BACKLOG:
         return f"{qid} is in the backlog as a {fm.get('kind', 'quest')}. Start it with: quest {qid} start"
     return f"{qid} is {fm.get('state')}."
@@ -997,7 +1064,7 @@ def doctor_checks(root: Path) -> list[Row]:
         rows.append(row(not out_of_place, "every entry sits under the directory named for its state" + (f"; misplaced: {detail}" if detail else ""), "quest doctor --fix", place_entries))
     overlay_dir = qdir / GUIDANCE_DIR
     if overlay_dir.is_dir():
-        references = {s.reference for s in STATES} | {BRIEF}
+        references = {s.reference for s in ALL_STATES} | {BRIEF}
         stray = sorted(p.name for p in overlay_dir.iterdir() if p.name not in references)
         rows.append(row(not stray, f"{GUIDANCE_DIR}/ holds only STAGE.md files" + (f"; stray: {', '.join(stray)}" if stray else ""), "name overlays after a stage, or remove them"))
     bad = 0
@@ -1145,6 +1212,8 @@ REFERENCES = PLUGIN_ROOT / "skills" / "quest" / "references"
 def document_for(s: State, fm: dict) -> str | None:
     """The file under review at a state: its own, or the nearest earlier unskipped state's. plan.md from implement on, brief.md for a
     chore with a brief, None for a task, which has no document."""
+    if is_idea_state(s.name):
+        return s.file
     skip = skipped(fm)
     for candidate in reversed(STATES[:STATES.index(s) + 1]):
         if candidate.name not in skip and file_for(candidate, fm):
@@ -1390,8 +1459,8 @@ def last_pass_line(d: Path, s: State, fm: dict | None = None) -> str | None:
     """`last pass: 1 blocking (fixed), 0 clarification, 2 fact (fixed)` when the state has a record whose last pass did not converge;
     else None, including at a working state, where s.record is None."""
     record = record_for(s, fm) if fm else s.record
-    if not record or (fm and not reviewer_for(s, fm)):
-        return None
+    if not record or (fm and not reviewer_for(s, fm)) or is_idea_state(s.name):
+        return None                                 # the cold read at explore is one pass with no verdict
     p = last_pass(d, record)
     if p is None:
         return None
@@ -1462,19 +1531,23 @@ def cmd_show(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
 
 def cmd_start(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     flags = {f"--{k}": k for k in SHAPES}
-    extras = {"--define": ("quest", "interview", "define"), "--explore": ("quest", "interview", "explore"), "--prototype": ("task", "prototype", True)}
-    usage = "start takes one of --task [--prototype], --chore, --quest [--define|--explore], or nothing"
+    extras = {"--define": ("quest", "interview", "define"), "--prototype": ("task", "prototype", True)}
+    usage = "start takes one of --task [--prototype], --chore, --quest [--define], or nothing"
     if any(a not in flags and a not in extras for a in rest) or sum(a in flags for a in rest) > 1 or sum(a in extras for a in rest) > 1:
         die(f"{usage}: {' '.join(rest)}", 2)
-    if fm.get("state") != BACKLOG:
-        die(f"{fm['id']} is {fm.get('state')}; only a backlog entry starts")
+    if fm.get("state") not in (BACKLOG, "choose workflow"):
+        die(f"{fm['id']} is {fm.get('state')}; only a backlog entry or an idea at choose workflow starts")
+    if fm.get("resume") == "explore":
+        die(f"{fm['id']} is an idea deferred from explore; resume it with: quest {fm['id']} explore")
     shape = {}
     kind_flag = next((a for a in rest if a in flags), None)
     extra = next((a for a in rest if a in extras), None)
     if extra and (not kind_flag or flags[kind_flag] != extras[extra][0]):
         die(f"{extra} goes with --{extras[extra][0]}: {usage}", 2)
     if rest:
-        if fm.get("resume") or current(fm.get("history") or []) != BACKLOG or any(not e.get("skipped") and e.get("state") != BACKLOG for e in fm.get("history") or []):
+        history = fm.get("history") or []
+        if (fm.get("resume") or current(history) not in (BACKLOG, "choose workflow")
+                or any(not e.get("skipped") and e.get("state") != BACKLOG and not is_idea_state(str(e.get("state"))) for e in history)):
             die(f"{fm['id']} has already started as a {fm.get('kind')}; start it without a workflow")
         shape = shaped(fm, flags[kind_flag])
         if fm.get("kind") == "idea":
@@ -1503,11 +1576,53 @@ def cmd_start(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     print_iirc_hits(str(fm.get("title", "")))
 
 
+CHOOSE_REFUSAL = ("{id} is at choose workflow. choose workflow is the creator's: ask which answer, then run start, defer, abandon, or explore "
+                  "on their word; run quest {id} to see them")
+
+
+def explore_refusal(d: Path, fm: dict) -> str | None:
+    """Why explore cannot end: a Breadth or Open item unticked or ticked with no Evidence line, or no cold read; None when it can."""
+    text = (d / "idea.md").read_text()
+    problems = []
+    for heading in IDEA_HEADINGS:
+        for n, it in enumerate(checklist_items(text, heading), 1):
+            where = f"{heading[3:]} {it.number or n}. {it.text}"
+            if not it.ticked:
+                problems.append(f"{where}: unticked")
+            elif not it.evidence:
+                problems.append(f"{where}: no Evidence line")
+    review = d / "idea-review.md"
+    if not (review.is_file() and any(l.startswith("## Pass 1") for l in review.read_text().splitlines())):
+        problems.append("idea-review.md has no ## Pass 1: dispatch questlog:review-idea once and record its questions")
+    if not problems:
+        return None
+    return (f"explore is not done:\n" + "\n".join(f"  {p}" for p in problems) + "\ntick each item with an indented Evidence: line that opens "
+            f"answered, assumed:, out of scope, or dropped; when the creator says enough, tick the rest with Evidence: out of scope, the creator "
+            f"said enough on DATE; then run: quest {fm['id']} next")
+
+
+def cmd_explore(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
+    """An idea enters explore: from the backlog, deferred or not, or back from choose workflow. idea.md is written only when absent."""
+    no_args(rest, "explore")
+    from_backlog = fm.get("state") == BACKLOG and fm.get("kind") == "idea"
+    if not (from_backlog or fm.get("state") == "choose workflow"):
+        die(f"explore takes an idea in the backlog or at choose workflow; {fm['id']} is a {fm.get('kind')} at {fm.get('state')}")
+    idea = safe_write_path(d.parent, d / "idea.md")
+    if not idea.exists():
+        idea.write_text(IDEA_SKELETON.format(title=fm.get("title", "")))
+    fm = update_quest(d, {"state": "explore", "resume": None, "history": append_history(fm, "explore")})
+    d = move_entry(quests_dir(root), d, fm)
+    write_log(root)
+    print(say(fm))
+    print_guidance(fm, root, d)
+
+
 def cmd_defer(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     """The reverse of start. The state is kept in `resume`, so `start` resumes the entry where it was."""
     no_args(rest, "defer")
     s = require_at_state(fm)
-    fm = update_quest(d, {"state": BACKLOG, "resume": s.name, "history": append_history(fm, BACKLOG)})
+    resume = "explore" if is_idea_state(s.name) else s.name       # an idea resumes its exploring, from its Open list
+    fm = update_quest(d, {"state": BACKLOG, "resume": resume, "history": append_history(fm, BACKLOG)})
     move_entry(quests_dir(root), d, fm)
     write_log(root)
     print(say(fm))
@@ -1517,6 +1632,8 @@ def cmd_next(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     if rest not in ([], ["--confirmed"]):
         die(f"next takes --confirmed or nothing: {' '.join(rest)}", 2)
     s = require_at_state(fm)
+    if s.name == "choose workflow":
+        die(CHOOSE_REFUSAL.format(id=fm["id"]))
     if s.creator:
         die(f"{fm['id']} is at {s.name}, a creator gate; on the creator's word run: quest {fm['id']} accept")
     record = {**check_done_when(d, fm, s, "next", bool(rest)), **check_description(d, fm, s, "next", bool(rest))}
@@ -1533,6 +1650,12 @@ def cmd_next(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
         named = "; ".join(q for q, w in open_questions((d / doc).read_text()) or [] if w == "nobody")
         stop(fm, f"ready to start when: {rows[2]} {'question' if rows[2] == 1 else 'questions'} answered by nobody: {named}\nask the creator, or write the "
             f"assumption in the note and mark it answered by assumption, then run next; on the creator's word to go without: quest {fm['id']} next --confirmed")
+    if s.name == "explore":
+        refusal = explore_refusal(d, fm)             # --confirmed does not pass it: "enough" ticks the items it leaves
+        if refusal:
+            die(refusal)
+        enter_next(root, d, fm, s, record)
+        return
     refusal = checklist_refusal(s, fm, text) if not rest else None
     if refusal:
         stop(fm, refusal)
@@ -1702,6 +1825,8 @@ def cmd_accept(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
         # a task closes from implement in one call: evaluate goal is passed through on the same word of the creator
         history, mid = advance(d, fm, s.name)
         fm, s = {**fm, "history": append_history({**fm, "history": history}, mid)}, BY_NAME[mid]
+    if s.name == "choose workflow":
+        die(CHOOSE_REFUSAL.format(id=fm["id"]))
     if not s.creator:
         die(f"{fm['id']} is at {s.name}, the agent's gate; run: quest {fm['id']} next")
     record = {**check_done_when(d, fm, s, "accept", bool(rest)), **check_description(d, fm, s, "accept", bool(rest))}
@@ -1941,7 +2066,7 @@ def cmd_history(rest: list[str]) -> None:
 
 
 GLOBAL = {"new": cmd_new, "start-task": cmd_start_task, "record-task": cmd_record_task, "log": cmd_log, "history": cmd_history, "doctor": cmd_doctor, "init": cmd_init}
-VERBS = {"show": cmd_show, "start": cmd_start, "defer": cmd_defer, "next": cmd_next, "accept": cmd_accept, "skip": cmd_skip, "abandon": cmd_abandon, "notify": cmd_notify, "rename": cmd_rename}
+VERBS = {"show": cmd_show, "explore": cmd_explore, "start": cmd_start, "defer": cmd_defer, "next": cmd_next, "accept": cmd_accept, "skip": cmd_skip, "abandon": cmd_abandon, "notify": cmd_notify, "rename": cmd_rename}
 
 
 def main(argv: list[str] | None = None) -> None:

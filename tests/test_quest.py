@@ -993,7 +993,7 @@ REFERENCES = ROOT / "skills" / "quest" / "references"
 
 
 def test_reference_files_exist_for_every_stage():
-    for reference in {s.reference for s in quest.STATES}:
+    for reference in {s.reference for s in quest.ALL_STATES}:
         text = (REFERENCES / reference).read_text()
         assert text.strip(), reference
         assert "\n## Review\n" in text, f"{reference} has no Review section"
@@ -1008,7 +1008,7 @@ def test_brief_reference_names_the_reviewer_and_its_own_record():
 
 def test_references_open_with_their_job():
     """The paragraph before "What the stage produces" states the job, names the stage that owns the rest, and says what the stage reads and what ends it."""
-    for reference in {s.reference for s in quest.STATES} | {quest.BRIEF}:
+    for reference in {s.reference for s in quest.ALL_STATES} | {quest.BRIEF}:
         text = (REFERENCES / reference).read_text()
         head = text[: text.index("\n## What the stage produces")]
         job = head.strip().split("\n\n")[-1]
@@ -1052,12 +1052,13 @@ def test_review_sections_state_the_stop_rule():
     loop = (REFERENCES / "review-loop.md").read_text().lower()
     for word in ("blocking", "clarification", "fact", "polish", "converged", "three", "fixes", "scope:", "diff from"):
         assert word in loop, f"review-loop.md lacks {word}"
-    for s in quest.STATES:
+    for s in quest.ALL_STATES:
         if not s.reviewer:
             continue
         text = (REFERENCES / s.reference).read_text()
         review = text[text.index("\n## Review\n"):]
-        for word in ("review-loop.md", f"questlog:{s.reviewer}", s.record):
+        words = (f"questlog:{s.reviewer}", s.record) + (() if quest.is_idea_state(s.name) else ("review-loop.md",))   # the cold read runs no loop
+        for word in words:
             assert word in review, f"{s.reference} Review section lacks {word}"
         assert "three passes" not in review.lower(), f"{s.reference} restates the cap"
 
@@ -1065,8 +1066,8 @@ def test_review_sections_state_the_stop_rule():
 def test_agents_exist_with_required_frontmatter():
     """`claude plugin validate` warns and exits 0 on a malformed agent file, so this parse is the syntax check."""
     import yaml
-    names = [s.reviewer for s in quest.STATES if s.reviewer] + ["fact-finder"]
-    assert "review-result" in names and "review-review" not in names and len(names) == 7
+    names = [s.reviewer for s in quest.ALL_STATES if s.reviewer] + ["fact-finder"]
+    assert "review-result" in names and "review-idea" in names and "review-review" not in names and len(names) == 8
     assert quest.BY_NAME["evaluate goal"].record == "result-review.md" and quest.BY_NAME["review goal"].record == "goal-review.md"
     for name in names:
         text = (ROOT / "agents" / f"{name}.md").read_text()
@@ -1077,6 +1078,7 @@ def test_agents_exist_with_required_frontmatter():
             assert banned not in fm, f"{name}: plugin agents ignore {banned}"
         if name != "fact-finder":
             assert quest.WRITING_SKILL in fm["skills"], f"{name}: every reviewer preloads the writing skill"
+        if name not in ("fact-finder", "review-idea"):                           # the cold read has no tiers and no diff pass
             assert "Fact" in text and "diff from" in text and "review-loop.md" in text, f"{name}: the diff pass and the Fact tier"
 
 
@@ -1498,7 +1500,7 @@ def test_capture_is_an_idea_and_start_needs_a_shape(tmp_path, monkeypatch, capsy
     assert fm["kind"] == "idea" and [e["state"] for e in fm["history"]] == ["backlog"]
     assert "| idea | backlog | Look at the cache |" in (qdir / "README.md").read_text()
     out = capsys.readouterr().out
-    assert f"{qid} is in the backlog as an idea. Choose its workflow and start it with: quest {qid} start --task, --chore, or --quest" in out
+    assert f"{qid} is in the backlog as an idea. Explore it, or choose its workflow on the creator's word:\n  task " in out
     quest.main([qid]); assert "guidance:" not in capsys.readouterr().out          # no shape, so no state to guide
     with pytest.raises(SystemExit) as e:
         quest.main([qid, "start"])
@@ -1826,10 +1828,11 @@ def test_start_records_the_interview_depth_and_the_prototype(tmp_path, monkeypat
         assert e.value.code == 2, argv
     quest.main([ids["A"], "start", "--quest"])
     assert _fm(_at(qdir, ids["A"]))["interview"] == "define" and "interview: define" in capsys.readouterr().out
-    quest.main([ids["B"], "start", "--quest", "--explore"])
-    out = capsys.readouterr().out; fm = _fm(_at(qdir, ids["B"]))
-    assert fm["interview"] == "explore" and "interview: explore" in out
-    assert f"{ids['B']} is at draft goal. Explore with the creator as references/goal.md says, write goal.md, then run: quest {ids['B']} next" in out
+    with pytest.raises(SystemExit) as e:                                         # exploring is the explore state now, not a goal interview
+        quest.main([ids["B"], "start", "--quest", "--explore"])
+    assert e.value.code == 2 and "--quest [--define], or nothing" in capsys.readouterr().err
+    quest.main([ids["B"], "start", "--quest", "--define"])
+    assert _fm(_at(qdir, ids["B"]))["interview"] == "define"
     quest.main([ids["C"], "start", "--task", "--prototype"])
     out = capsys.readouterr().out; fm = _fm(_at(qdir, ids["C"]))
     assert fm["prototype"] is True and "interview" not in fm
@@ -2395,3 +2398,241 @@ def test_format_8_is_refused_with_the_55dd1a2_message(tmp_path, monkeypatch, cap
             quest.main(["doctor", "--fix"])
         assert f"FAIL tracker is format {fmt}  (convert with questlog 55dd1a2 first)" in capsys.readouterr().out
         assert f"format {fmt}," in (qdir / "README.md").read_text() and (d / "quest.md").read_text() == page
+
+
+# --- the idea states: explore and choose workflow -----------------------------------------------------
+
+EXPLORED = """# Idea: Look at the cache
+
+## Why
+
+The cache misses on every restart.
+
+## Breadth
+
+- [x] 1. the why
+  Evidence: answered
+- [x] 2. why now
+  Evidence: assumed: the restart count grows
+- [x] 3. anti-goals
+  Evidence: answered
+- [x] 4. prior art
+  Evidence: out of scope
+- [x] 5. what exists today
+  Evidence: answered
+- [x] 6. the options
+  Evidence: answered
+- [x] 7. the case against
+  Evidence: answered
+
+## Open
+
+- [x] 1. Who restarts it?
+  Evidence: dropped
+
+## Verdict
+
+Start it as a chore.
+"""
+
+
+def _idea(tmp_path, monkeypatch, title="Look at the cache"):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["new", title, "--description", "the creator's words"])
+    qdir = tmp_path / "docs" / "quests"
+    qid = next(fm["id"] for _, fm in quest.load_quests(qdir) if fm["title"] == title)
+    return qdir, qid
+
+
+def _at_choose(tmp_path, monkeypatch, capsys, title="Look at the cache"):
+    qdir, qid = _idea(tmp_path, monkeypatch, title)
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    (d / "idea.md").write_text(EXPLORED)
+    (d / "idea-review.md").write_text("# Review record: idea\n\n## Pass 1, 2026-12-06\n\n1. Who pays for the cache?\n")
+    quest.main([qid, "next"]); capsys.readouterr()
+    return qdir, qid
+
+
+def test_explore_moves_a_backlog_idea_and_writes_the_skeleton(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch); capsys.readouterr()
+    quest.main([qid, "explore"])
+    out = capsys.readouterr().out
+    d = _at(qdir, qid); fm = _fm(d)
+    assert d.parent == qdir / "active" and fm["state"] == "explore" and fm["kind"] == "idea"
+    assert [e["state"] for e in fm["history"]] == ["backlog", "explore"]
+    text = (d / "idea.md").read_text()
+    assert text.startswith("# Idea: Look at the cache\n\n## Why\n")
+    for heading in ("## Breadth", "## Open", "## Options", "## Case against", "## Questions and answers", "## Verdict"):
+        assert f"\n{heading}\n" in text, heading
+    assert [it.text for it in quest.checklist_items(text, "## Breadth")] == ["the why", "why now", "anti-goals", "prior art", "what exists today", "the options", "the case against"]
+    assert f"{qid} is at explore." in out and f"guidance: {REFERENCES / 'explore.md'}" in out and f"document: {d / 'idea.md'}" in out
+    assert "reviewer: questlog:review-idea" in out and "record: idea-review.md" in out and "gate: agent" in out
+
+
+def test_explore_after_defer_keeps_idea_md(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch)
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    (d / "idea.md").write_text("# Idea: mine\n\nkept\n")
+    quest.main([qid, "defer"]); capsys.readouterr()
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    assert (d / "idea.md").read_text() == "# Idea: mine\n\nkept\n" and _fm(d)["state"] == "explore" and "resume" not in _fm(d)
+
+
+def test_explore_from_choose_workflow_returns_to_explore(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    assert _fm(d)["state"] == "explore" and (d / "idea.md").read_text() == EXPLORED
+
+
+def test_explore_refuses_a_shaped_entry_and_an_idea_in_the_machine(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    qdir = tmp_path / "docs" / "quests"
+    for flag in ("--task", "--chore", "--quest"):
+        quest.main(["new", f"Shaped {flag}", flag])
+    quest.main(["new", "Started idea"])
+    started = next(fm["id"] for _, fm in quest.load_quests(qdir) if fm["title"] == "Started idea")
+    quest.main([started, "start", "--quest"])
+    capsys.readouterr()
+    for _, fm in quest.load_quests(qdir):
+        with pytest.raises(SystemExit) as e:
+            quest.main([fm["id"], "explore"])
+        assert e.value.code == 1 and "explore takes an idea" in capsys.readouterr().err, fm["title"]
+        assert not (quest.resolve(qdir, fm["id"])[0] / "idea.md").exists()
+
+
+def test_next_at_explore_names_each_unticked_or_unevidenced_item(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch)
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    text = (d / "idea.md").read_text().replace("## Open\n", "## Open\n\n- [x] 1. Who restarts it?\n")
+    (d / "idea.md").write_text(text); capsys.readouterr()
+    with pytest.raises(SystemExit) as e:
+        quest.main([qid, "next"])
+    err = capsys.readouterr().err
+    assert e.value.code == 1 and "Breadth 1. the why: unticked" in err and "Breadth 7. the case against: unticked" in err
+    assert "Open 1. Who restarts it?: no Evidence line" in err and _fm(d)["state"] == "explore"
+
+
+def test_next_at_explore_needs_pass_1_and_ignores_confirmed(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch)
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    (d / "idea.md").write_text(EXPLORED); capsys.readouterr()
+    for argv in ([qid, "next"], [qid, "next", "--confirmed"]):
+        with pytest.raises(SystemExit) as e:
+            quest.main(argv)
+        assert e.value.code == 1 and "idea-review.md has no ## Pass 1" in capsys.readouterr().err, argv
+    (d / "idea.md").write_text(EXPLORED.replace("- [x] 1. the why\n  Evidence: answered\n", "- [ ] 1. the why\n"))
+    (d / "idea-review.md").write_text("## Pass 1, 2026-12-06\n")
+    with pytest.raises(SystemExit):
+        quest.main([qid, "next", "--confirmed"])
+    assert "Breadth 1. the why: unticked" in capsys.readouterr().err and _fm(d)["state"] == "explore"
+
+
+def test_next_at_explore_enters_choose_workflow_when_all_pass(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    d = _at(qdir, qid)
+    assert _fm(d)["state"] == "choose workflow" and d.parent == qdir / "active"
+
+
+def test_show_at_explore_prints_no_last_pass_line(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch)
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    (d / "idea-review.md").write_text("# Review record: idea\n\n## Pass 1, 2026-12-06\n\nBlocking\n- one\nVerdict: another pass\n"); capsys.readouterr()
+    quest.main([qid])
+    assert "last pass:" not in capsys.readouterr().out
+
+
+def test_choose_workflow_refuses_next_accept_and_skip(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    for verb in ("next", "accept"):
+        with pytest.raises(SystemExit) as e:
+            quest.main([qid, verb])
+        err = capsys.readouterr().err
+        assert e.value.code == 1 and "choose workflow is the creator's" in err and "start, defer, abandon, or explore" in err, verb
+    with pytest.raises(SystemExit) as e:
+        quest.main([qid, "skip"])
+    assert e.value.code == 1 and "cannot be skipped" in capsys.readouterr().err
+    assert _fm(_at(qdir, qid))["state"] == "choose workflow"
+
+
+def test_start_from_choose_workflow_keeps_the_idea_rows(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    quest.main([qid, "start", "--quest"]); d = _at(qdir, qid); fm = _fm(d)
+    assert fm["kind"] == "quest" and fm["state"] == "draft goal" and fm["interview"] == "define"
+    assert [e["state"] for e in fm["history"]] == ["backlog", "explore", "choose workflow", "draft goal"]
+    assert "## Description\n\nthe creator's words" in (d / "quest.md").read_text() and (d / "idea.md").read_text() == EXPLORED
+    other, tid = _at_choose(tmp_path, monkeypatch, capsys, "Fix the typo")
+    quest.main([tid, "start", "--task"]); fm = _fm(_at(qdir, tid))
+    assert fm["kind"] == "task" and fm["state"] == "implement"
+    assert [e["state"] for e in fm["history"] if not e.get("skipped")] == ["backlog", "explore", "choose workflow", "implement"]
+
+
+def test_defer_from_an_idea_state_resumes_at_explore(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    quest.main([qid, "defer"])
+    fm = _fm(_at(qdir, qid))
+    assert fm["state"] == "backlog" and fm["resume"] == "explore"
+    assert f"{qid} is in the backlog, to resume at explore. Resume it with: quest {qid} explore" in capsys.readouterr().out
+
+
+def test_abandon_at_choose_workflow_keeps_idea_md(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    quest.main([qid, "abandon", "the restarts are rare"]); d = _at(qdir, qid)
+    assert d.parent == qdir / "abandoned" and (d / "idea.md").read_text() == EXPLORED
+    assert _fm(d)["history"][-1]["note"] == "the restarts are rare"
+
+
+def test_start_refuses_a_deferred_idea_and_names_explore(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch)
+    quest.main([qid, "explore"]); quest.main([qid, "defer"]); capsys.readouterr()
+    for flags in ([], ["--quest"]):
+        with pytest.raises(SystemExit) as e:
+            quest.main([qid, "start", *flags])
+        assert e.value.code == 1 and f"resume it with: quest {qid} explore" in capsys.readouterr().err, flags
+
+
+def test_gate_line_lists_seven_answers_with_their_cost(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    quest.main([qid])
+    out = capsys.readouterr().out
+    line = out.splitlines()[0]
+    assert line.startswith(f"{qid} is at choose workflow. Show the creator idea.md's Why, Case against, the assumed: Evidence lines, and Verdict")
+    rows = out.splitlines()[1:8]
+    assert [r.split()[0] for r in rows] == ["task", "prototype", "chore", "quest", "defer", "abandon", "explore"]
+    expect = {"task": ("no document, 1 gate", f"quest {qid} start --task"), "prototype": ("no document, 1 gate", f"quest {qid} start --task --prototype"),
+              "chore": ("1 document, 2 gates", f"quest {qid} start --chore"), "quest": ("4 documents, 3 gates", f"quest {qid} start --quest"),
+              "defer": ("back to the backlog", f"quest {qid} defer"), "abandon": ("with the reason", f'quest {qid} abandon "reason"'),
+              "explore": ("more questions first", f"quest {qid} explore")}
+    for r in rows:
+        cost, command = expect[r.split()[0]]
+        assert cost in r and r.rstrip().endswith(command), r
+    assert all("no history yet" in r for r in rows[:4])
+
+
+def test_workflow_median_needs_three_completed_entries(tmp_path):
+    qdir = tmp_path / "docs" / "quests"
+    def done(qid, days):
+        start = datetime(2026, 9, 1, tzinfo=UTC)
+        end = start.replace(day=1 + days)
+        history = [quest.entry("2026-08-01T00:00:00Z", "backlog"), quest.entry(quest.now_iso(start), "draft goal"), quest.entry(quest.now_iso(end), "completed")]
+        _make(qdir, qid, f"Chore {qid}", kind="chore", state="completed", history=history)
+    done("2609010001-aa", 1); done("2609010002-bb", 3)
+    rows = {r[0]: r for r in quest.workflow_rows(qdir)}
+    assert rows["chore"][2] == "no history yet"
+    done("2609010003-cc", 2)
+    rows = {r[0]: r for r in quest.workflow_rows(qdir)}
+    assert rows["chore"][2] == "median 2.0 days (n=3)" and rows["quest"][2] == "no history yet"
+
+
+def test_backlog_idea_prints_the_workflow_table(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch); capsys.readouterr()
+    quest.main([qid])
+    out = capsys.readouterr().out
+    assert out.startswith(f"{qid} is in the backlog as an idea. Explore it, or choose its workflow on the creator's word:\n")
+    names = [r.split()[0] for r in out.splitlines()[1:7]]
+    assert names == ["task", "prototype", "chore", "quest", "abandon", "explore"] and f"quest {qid} defer" not in out
+
+
+def test_explore_and_interview_references_allow_recommending_abandon():
+    for name in ("explore.md", "interview.md"):
+        text = (REFERENCES / name).read_text()
+        assert "abandon" in text and "decisive reason" in text, name
