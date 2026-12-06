@@ -103,13 +103,13 @@ is its `--done-when` text or its title, recorded when it is written.
 An idea's body holds only its `## Description`, or nothing when the
 creator gave no words. `start` with a kind writes a placeholder Goal
 and an empty Done when above the Description, for draft goal to fill;
-for a task, the title is the one item. A shaped
+for a task, the title is the one item. Once the workflow is chosen, the
 entry's Description follows its Done when. `record-task` writes a
 task straight to completed, with implement, evaluate goal, and
 completed in its history and the range in `commits:`.
 
 An idea is a captured title with one history entry; `quest ID start
---task`, `--chore`, or `--quest` shapes it and writes the kind's skips
+--task`, `--chore`, or `--quest` gives it a workflow and writes the kind's skips
 into the history. A task skips every state but implement and evaluate
 goal and has no document. A chore skips research, design, and plan and
 writes `brief.md`. The implementer ticks the `- [ ]` items under `##

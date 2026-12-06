@@ -135,7 +135,7 @@ Work is tracked as quests and chores under `docs/quests/`. Run `quest log` to se
 """
 
 USAGE = """Usage:
-  quest new "Title" [--task|--chore|--quest] [--goal TEXT] [--done-when TEXT] [--description TEXT] [--from ID]   capture an idea, or open a shaped entry; --description keeps the creator's words; --from cites an earlier entry
+  quest new "Title" [--task|--chore|--quest] [--goal TEXT] [--done-when TEXT] [--description TEXT] [--from ID]   capture an idea, or open an entry with its workflow; --description keeps the creator's words; --from cites an earlier entry
   quest start-task "Title" [--goal TEXT] [--done-when TEXT]   open a task and start it at implement, in one call
   quest record-task "Title" --commits A..B [--goal TEXT]   record work done outside questlog as a completed task
   quest log                      what is open, one line each
@@ -144,17 +144,18 @@ USAGE = """Usage:
   quest init                     create docs/quests and the CLAUDE.md paragraph; drop stale quest ask rules
 
   quest ID [show]                show a quest: its page, files, state, and guidance (id prefix ok)
-  quest ID start [--task [--prototype] | --chore | --quest [--define|--explore]]   leave the backlog; an idea needs its shape; a deferred entry resumes
+  quest ID start [--task [--prototype] | --chore | --quest [--define|--explore]]   leave the backlog; an idea needs its workflow; a deferred entry resumes
   quest ID notify [TEXT]         the state line, and a desktop notification where the platform has one
   quest ID defer                 back to the backlog; the state is kept
   quest ID next [--confirmed]    the current state is done; enter the next one; refuses at a creator gate
   quest ID accept [--confirmed]  the creator's word at review goal, review design, and evaluate goal; evaluate goal enters release when the document has Release items; closes a task from implement
   quest ID skip                  skip the current state; research and design take their review with them
   quest ID abandon "reason"      terminal; files stay, the entry leaves the log
+  quest ID rename "Title"        a new title and directory name; lists the files that cite the old name
 
 States, in order: {states}
 An entry sits under docs/quests/active/, backlog/, completed/, or abandoned/; the verbs move it.
-init, new, start-task, record-task, start, defer, skip, accept, and abandon are run on the creator's word; next is the agent's.
+init, new, start-task, record-task, start, defer, skip, accept, abandon, and rename are run on the creator's word; next is the agent's.
 """.format(states=", ".join(s.name for s in STATES))
 
 
@@ -528,7 +529,7 @@ def say(fm: dict) -> str:
     if fm.get("state") == BACKLOG and fm.get("resume"):
         return f"{qid} is in the backlog, to resume at {fm['resume']}. Start it with: quest {qid} start"
     if fm.get("state") == BACKLOG and fm.get("kind") == "idea":
-        return f"{qid} is in the backlog as an idea. Shape and start it with: quest {qid} start --task, --chore, or --quest"
+        return f"{qid} is in the backlog as an idea. Choose its workflow and start it with: quest {qid} start --task, --chore, or --quest"
     if fm.get("state") == BACKLOG:
         return f"{qid} is in the backlog as a {fm.get('kind', 'quest')}. Start it with: quest {qid} start"
     return f"{qid} is {fm.get('state')}."
@@ -1064,6 +1065,10 @@ def doctor_checks(root: Path) -> list[Row]:
         elif not d.name.startswith(str(fm["id"])):
             rows.append(row(False, f"{name}/ does not start with its id {fm['id']}", "rename the directory")); bad += 1
     rows.append(row(bad == 0, f"{len(quests)} quest.md files valid"))
+    unnamed = [(d, fm) for d, fm in quests if not predates_format_6(fm) and fm.get("id") and isinstance(fm.get("title"), str)
+               and d.name != f"{fm['id']}-{slugify(fm['title'])}"]
+    rows.append(row(not unnamed, "every directory name matches its title",
+                    "; ".join(f'quest {fm["id"]} rename "{fm["title"]}"' for _, fm in unnamed)))
     if format_ok:
         current_log = (qdir / "README.md").read_text()
         same = log_lines(quests) == [l for l in current_log.splitlines() if l.startswith("| [")]
@@ -1534,7 +1539,7 @@ def cmd_start(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
         die(f"{extra} goes with --{extras[extra][0]}: {usage}", 2)
     if rest:
         if fm.get("resume") or current(fm.get("history") or []) != BACKLOG or any(not e.get("skipped") and e.get("state") != BACKLOG for e in fm.get("history") or []):
-            die(f"{fm['id']} has already started as a {fm.get('kind')}; start it without a shape")
+            die(f"{fm['id']} has already started as a {fm.get('kind')}; start it without a workflow")
         shape = shaped(fm, flags[kind_flag])
         if fm.get("kind") == "idea":
             items = [Item(str(fm.get("title", "")))] if flags[kind_flag] == "task" else []
@@ -1547,7 +1552,7 @@ def cmd_start(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
             shape["interview"] = "define"
         fm = {**fm, **shape}
     elif fm.get("kind") == "idea":
-        die(f"{fm['id']} is an idea; give it a shape: quest {fm['id']} start --task, --chore, or --quest")
+        die(f"{fm['id']} is an idea; choose its workflow: quest {fm['id']} start --task, --chore, or --quest")
     target = str(fm.get("resume") or first_state(fm))
     if target not in BY_NAME:
         die(f"{fm['id']} resumes at {target!r}, which is not a state; fix the frontmatter")
@@ -1813,6 +1818,34 @@ def cmd_abandon(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     print(say(fm) + f" Files stay in {log_link(d)}.")
 
 
+def citing_files(root: Path, old: str) -> list[str]:
+    """Tracked files under the project that still name the entry's old directory, the entry's own files left out; none outside git."""
+    run = subprocess.run(["git", "-C", str(root), "grep", "-l", "-F", old], capture_output=True, text=True)
+    return [p for p in run.stdout.splitlines() if f"/{old}/" not in f"/{p}"]
+
+
+def cmd_rename(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
+    """A new title, and the directory name that follows it, in the same bucket. Files that cite the old name are listed, not rewritten."""
+    title = rest[0].strip() if len(rest) == 1 else ""
+    if not title:
+        die('rename takes one non-empty title: quest ID rename "Title"', 2)
+    qdir = quests_dir(root)
+    target = d.parent / f"{fm['id']}-{slugify(title)}"
+    if target != d:
+        safe_write_path(qdir, target)
+        if os.path.lexists(target):
+            die(f"refusing to rename {d.name}: {log_link(target).rstrip('/')} exists")
+    fm = update_quest(d, {"title": title})
+    old = d.name
+    if target != d:
+        d.rename(target)
+    write_log(root)
+    print(say(fm))
+    cites = citing_files(root, old) if target != d else []
+    if cites:
+        print("still cites the old name:\n" + "\n".join(f"  {p}" for p in cites))
+
+
 # --- commands: quest VERB ------------------------------------------------------
 
 
@@ -1936,7 +1969,7 @@ def cmd_history(rest: list[str]) -> None:
 
 
 GLOBAL = {"new": cmd_new, "start-task": cmd_start_task, "record-task": cmd_record_task, "log": cmd_log, "history": cmd_history, "doctor": cmd_doctor, "init": cmd_init}
-VERBS = {"show": cmd_show, "start": cmd_start, "defer": cmd_defer, "next": cmd_next, "accept": cmd_accept, "skip": cmd_skip, "abandon": cmd_abandon, "notify": cmd_notify}
+VERBS = {"show": cmd_show, "start": cmd_start, "defer": cmd_defer, "next": cmd_next, "accept": cmd_accept, "skip": cmd_skip, "abandon": cmd_abandon, "notify": cmd_notify, "rename": cmd_rename}
 
 
 def main(argv: list[str] | None = None) -> None:

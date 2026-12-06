@@ -58,11 +58,11 @@ release when the document has Release items, and completes the quest
 when it has none.
 
 An entry has one of four kinds, and the kind decides which states it
-passes over. The skips are written into its history when it is shaped.
+passes over. The skips are written into its history when its workflow is chosen.
 
 | Kind | For | States | Document |
 |---|---|---|---|
-| idea | a captured description, not yet shaped | none; it waits in the backlog | none |
+| idea | a captured description, no workflow chosen yet | none; it waits in the backlog | none |
 | task | a change that fits one sentence and about three files | implement, evaluate goal | none; the commits are the record |
 | chore | a Goal that fits two sentences and needs no design | draft goal, review goal, implement, review implementation, evaluate goal, release | `brief.md`: the goal and the steps |
 | quest | anything else | all | `goal.md`, `research.md`, `design.md`, `plan.md` |
@@ -166,13 +166,13 @@ implement; then commit the tracker once.
 When the creator says work was already done outside questlog, record
 it: show and run `quest record-task "Title" --commits A..B`.
 
-When the creator asks to open work and knows its shape, gather the
+When the creator asks to open work and knows its workflow, gather the
 title, the Goal, and the Done when, then show and run `quest new "Title"
 --task`, `--chore`, or `--quest`, with `--goal "..." --done-when "..."`.
 
 When the creator says to start an idea whose description already names
-the change and fits one sentence, ask nothing: say the shape in one
-line and run `quest ID start --task` on their word. Otherwise shape it
+the change and fits one sentence, ask nothing: say the workflow in one
+line and run `quest ID start --task` on their word. Otherwise choose it
 in one message of at most three questions, each with a recommended
 answer drawn from the description and the code, so the common reply is
 "yes"; the later questions apply only when the first answer is no:
@@ -187,8 +187,9 @@ answer drawn from the description and the code, so the common reply is
    a chore.
 
 Then show and run `quest ID start` with the flags the answers give. An
-entry that never started can be reshaped the same way; one that started
-resumes with plain `quest ID start`. Work that outgrows its shape, or a
+entry that never started can be given another workflow the same way; one
+that started resumes with plain `quest ID start`. Work that outgrows its
+workflow, or a
 prototype that taught what the real work is, gets a new entry: `quest
 new "Title" --chore --from ID` or `--quest --from ID`, which cites the
 earlier entry and copies its `## Learned` paragraph.
@@ -220,10 +221,10 @@ refuses an empty one.
   the script prints the iirc prompt: write one page per finding you
   established on your own, citing the stage file with `--ref`, before
   you run the next state.
-- When the creator is unsure of the shape, recommend the smallest that
+- When the creator is unsure of the workflow, recommend the smallest that
   fits: a task if the diff fits one sentence, a chore if the Goal fits
   two sentences and needs no design, a quest otherwise. Work that
-  outgrows its shape goes to the creator: a task that needs steps is a
+  outgrows its workflow goes to the creator: a task that needs steps is a
   chore, a chore that needs a decision between alternatives is a quest.
 - At implement, tick each step as its commit lands and leave its words
   as accepted; `quest ID next` refuses an unticked or changed checklist,

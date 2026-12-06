@@ -1530,11 +1530,11 @@ def test_capture_is_an_idea_and_start_needs_a_shape(tmp_path, monkeypatch, capsy
     assert fm["kind"] == "idea" and [e["state"] for e in fm["history"]] == ["backlog"]
     assert "| idea | backlog | Look at the cache |" in (qdir / "README.md").read_text()
     out = capsys.readouterr().out
-    assert f"{qid} is in the backlog as an idea. Shape and start it with: quest {qid} start --task, --chore, or --quest" in out
+    assert f"{qid} is in the backlog as an idea. Choose its workflow and start it with: quest {qid} start --task, --chore, or --quest" in out
     quest.main([qid]); assert "guidance:" not in capsys.readouterr().out          # no shape, so no state to guide
     with pytest.raises(SystemExit) as e:
         quest.main([qid, "start"])
-    assert e.value.code == 1 and "is an idea; give it a shape" in capsys.readouterr().err
+    assert e.value.code == 1 and "is an idea; choose its workflow" in capsys.readouterr().err
     with pytest.raises(SystemExit) as e:
         quest.main([qid, "start", "--epic"])
     assert e.value.code == 2
@@ -1552,7 +1552,7 @@ def test_start_reshapes_an_entry_that_never_started_and_no_other(tmp_path, monke
     quest.main([qid, "defer"]); capsys.readouterr()
     with pytest.raises(SystemExit) as e:
         quest.main([qid, "start", "--quest"])
-    assert e.value.code == 1 and "has already started as a chore; start it without a shape" in capsys.readouterr().err
+    assert e.value.code == 1 and "has already started as a chore; start it without a workflow" in capsys.readouterr().err
     quest.main([qid, "start"])
     assert _fm(_at(qdir, qid))["state"] == "draft goal"
 
@@ -2333,3 +2333,96 @@ def test_goal_words_lead_the_description_heading_the_scan_finds(tmp_path, monkey
     body = "## Goal\n\nreal goal words\n\n## Done when\n\n(how we will know)\n\n" + description
     (d / "quest.md").write_text(quest.render_page(fm, body))
     assert quest.conversion(d, fm)[2] == expect
+
+
+# --- workflow wording, rename, and the directory-name row -----------------------------------------
+
+def test_no_printed_text_says_shape():
+    """The workflow choice is called a workflow wherever the script prints: the usage text and every die and say string."""
+    src = (ROOT / "bin" / "quest").read_text()
+    printed = [quest.USAGE] + re.findall(r'(?:die|stop|print)\(\s*f?"([^"]*)"', src) + re.findall(r'return f?"([^"]*)"', src)
+    hits = [s for s in printed if re.search(r"shap", s, re.I)]
+    assert not hits, hits
+
+
+def test_no_doc_says_shape_for_the_workflow():
+    allowed = {("skills/quest/SKILL.md", "Two command shapes"), ("skills/quest/references/design.md", "shapes the design")}
+    hits = []
+    for path in [*(ROOT / "skills").rglob("*.md"), *(ROOT / "agents").glob("*.md"), *(ROOT / "docs").rglob("*.md"), ROOT / "README.md"]:
+        rel = str(path.relative_to(ROOT))
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if re.search(r"shap", line, re.I) and not any(rel == f and w in line for f, w in allowed):
+                hits.append(f"{rel}:{n}: {line.strip()}")
+    assert not hits, "\n".join(hits)
+
+
+def test_rename_moves_the_directory_and_doctor_reports_ok(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["init"]); quest.main(["new", "Old name", "--quest", "--done-when", "it works"])
+    qdir = tmp_path / "docs" / "quests"
+    d, fm = quest.load_quests(qdir)[0]; qid = fm["id"]
+    quest.main([qid, "start"]); d = _at(qdir, qid)
+    _git_commit_all(tmp_path); capsys.readouterr()
+    quest.main([qid, "rename", "A better name"])
+    out = capsys.readouterr().out
+    d2 = _at(qdir, qid)
+    assert d2 == qdir / "active" / f"{qid}-a-better-name" and not d.exists()
+    assert _fm(d2)["title"] == "A better name" and f"{qid} is at draft goal." in out
+    assert "A better name" in (qdir / "README.md").read_text()
+    _git_commit_all(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        quest.main(["doctor"])
+    assert e.value.code == 0, capsys.readouterr().out
+
+
+def test_rename_refuses_an_empty_title_and_an_existing_target(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["new", "First"]); quest.main(["new", "Second"])
+    qdir = tmp_path / "docs" / "quests"
+    first = next(fm["id"] for _, fm in quest.load_quests(qdir) if fm["title"] == "First")
+    for bad in ([], ["  "]):
+        with pytest.raises(SystemExit) as e:
+            quest.main([first, "rename", *bad])
+        assert e.value.code == 2
+    (qdir / "backlog" / f"{first}-taken").mkdir()
+    with pytest.raises(SystemExit) as e:
+        quest.main([first, "rename", "Taken"])
+    assert e.value.code == 1 and "exists" in capsys.readouterr().err
+    assert _fm(_at(qdir, first))["title"] == "First"
+
+
+def test_rename_prints_files_that_cite_the_old_name(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["new", "Cited idea"])
+    qdir = tmp_path / "docs" / "quests"
+    d, fm = quest.load_quests(qdir)[0]; qid = fm["id"]
+    (tmp_path / "notes.md").write_text(f"see docs/quests/backlog/{d.name}/quest.md\n")
+    (d / "extra.md").write_text(f"{d.name} cites itself\n")
+    _git_commit_all(tmp_path); capsys.readouterr()
+    quest.main([qid, "rename", "New words"])
+    out = capsys.readouterr().out
+    cites = out.split("still cites the old name:")[1]
+    assert "notes.md" in cites and "extra.md" not in cites and "README.md" not in cites
+
+
+def test_rename_with_the_same_slug_changes_only_the_title(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["new", "Fix the cache"])
+    qdir = tmp_path / "docs" / "quests"
+    d, fm = quest.load_quests(qdir)[0]; qid = fm["id"]
+    quest.main([qid, "rename", "Fix the cache!"])
+    assert _at(qdir, qid) == d and _fm(d)["title"] == "Fix the cache!"
+
+
+def test_doctor_reports_a_hand_renamed_directory(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["init"]); quest.main(["new", "Proper title"])
+    qdir = tmp_path / "docs" / "quests"
+    d, fm = quest.load_quests(qdir)[0]; qid = fm["id"]
+    d.rename(d.parent / f"{qid}-hand-made")
+    _git_commit_all(tmp_path); capsys.readouterr()
+    with pytest.raises(SystemExit) as e:
+        quest.main(["doctor"])
+    out = capsys.readouterr().out
+    assert e.value.code == 1 and "FAIL every directory name matches its title" in out
+    assert f'quest {qid} rename "Proper title"' in out
