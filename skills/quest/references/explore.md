@@ -53,9 +53,10 @@ the next verb.
    pass.
 4. Take the new Open items to the creator, and tick each one. Write the
    Verdict. Done when every item is ticked with Evidence.
-5. Run `quest ID next`. It refuses and names each item still open, or
-   the missing pass; `--confirmed` does not pass it. Done when the
-   quest is at choose workflow.
+5. Run `quest ID next`. It checks the stop rule in `interview.md`,
+   section Explore, and names each item still open or the missing pass;
+   `--confirmed` does not pass it. Done when the quest is at choose
+   workflow.
 
 ## Choose workflow
 
@@ -80,8 +81,5 @@ stands.
 ## Review
 
 The cold read is `questlog:review-idea`, and its record is
-`idea-review.md`. It is one pass with no verdict and no tiers: it reads
-`idea.md` cold and returns the questions nobody asked that would change
-the workflow, and the strongest case against the idea. Its questions
-join the Open list, and the creator answers them before the gate. The
-review loop does not run here.
+`idea-review.md`: one pass with no verdict and no tiers, run as step 3
+says. The review loop does not run here.

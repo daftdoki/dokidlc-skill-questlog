@@ -2,9 +2,9 @@
 
 Explore costs the creator's time before any work starts. These measures
 say whether it pays: whether it stops weak ideas early, and whether the
-questions it asks are the ones the work later needs. Take them by hand
-from the tracker. Compare an explored idea with work that started
-without explore.
+questions it asks are the ones the work later needs. The script prints
+the first two; take the rest by hand from the tracker, and compare an
+explored idea with work that started without explore.
 
 ## Taken by the script
 
