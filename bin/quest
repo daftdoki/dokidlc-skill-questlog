@@ -1377,6 +1377,15 @@ def checklist_refusal(s: State, fm: dict, text: str) -> str | None:
     return f"{label}: {what}\n{todo}, then run: quest {fm['id']} next --confirmed" if what else None
 
 
+IDEA_FILE = "idea.md"
+PUSHBACK = "(pushback)"
+
+
+def pushback_count(text: str) -> int:
+    """The answers under `## Questions and answers` that disagreed with the recommendation, each tagged `(pushback)` at its end."""
+    return sum(line.count(PUSHBACK) for line in section_lines(text, "## Questions and answers") or [])
+
+
 def print_guidance(fm: dict, root: Path, d: Path) -> None:
     """The guidance lines for the current state; for a backlog entry, the state `start` would enter; nothing for a finished entry."""
     s = state_of(fm)
@@ -1410,6 +1419,10 @@ def print_guidance(fm: dict, root: Path, d: Path) -> None:
             print(section(text, RELEASE_HEADING))
     if s.name in ("draft goal", "review goal") and fm.get("interview"):
         print(f"interview: {fm['interview']}")
+    if s.name in ("draft goal", "review goal") and (d / IDEA_FILE).is_file():
+        print(f"idea: {d / IDEA_FILE}")
+    if is_idea_state(s.name) and (d / IDEA_FILE).is_file():
+        print(f"pushback: {pushback_count((d / IDEA_FILE).read_text())}")
     rows = readiness_state(d, fm)
     if rows:
         print(f"ready: {rows[0]} by the creator, {rows[1]} assumed, {rows[2]} open")
@@ -1607,7 +1620,7 @@ def cmd_explore(root: Path, d: Path, fm: dict, rest: list[str]) -> None:
     from_backlog = fm.get("state") == BACKLOG and fm.get("kind") == "idea"
     if not (from_backlog or fm.get("state") == "choose workflow"):
         die(f"explore takes an idea in the backlog or at choose workflow; {fm['id']} is a {fm.get('kind')} at {fm.get('state')}")
-    idea = safe_write_path(d.parent, d / "idea.md")
+    idea = safe_write_path(d.parent, d / IDEA_FILE)
     if not idea.exists():
         idea.write_text(IDEA_SKELETON.format(title=fm.get("title", "")))
     fm = update_quest(d, {"state": "explore", "resume": None, "history": append_history(fm, "explore")})
@@ -2061,8 +2074,32 @@ def cmd_history(rest: list[str]) -> None:
         die("--limit must be at least 1")
     root = project_root()
     check_format(root)
-    rows = history_rows(load_quests(quests_dir(root)), args.all, args.limit)
+    quests = load_quests(quests_dir(root))
+    rows = history_rows(quests, args.all, args.limit)
     print(terminal_table(rows, HISTORY_HEADS) if rows else "Nothing completed.")
+    line = explored_line(quests)
+    if line:
+        print(line)
+
+
+def explored_line(quests: list[tuple[Path, dict]]) -> str | None:
+    """How the last ten explored ideas left the idea states; each counts once, by where it went. None when nothing was explored."""
+    def last_explore(fm: dict) -> str:
+        return max((str(e.get("at", "")) for e in fm.get("history") or [] if isinstance(e, dict) and e.get("state") == "explore"), default="")
+    explored = sorted((fm for _, fm in quests if last_explore(fm)), key=last_explore, reverse=True)[:HISTORY_LIMIT]
+    if not explored:
+        return None
+    counts = dict.fromkeys(("started", "deferred", "abandoned", "exploring"), 0)
+    for fm in explored:
+        if fm.get("kind") != "idea":
+            counts["started"] += 1
+        elif fm.get("state") == ABANDONED:
+            counts["abandoned"] += 1
+        elif fm.get("state") == BACKLOG:
+            counts["deferred"] += 1
+        else:
+            counts["exploring"] += 1
+    return f"explored ideas, last {HISTORY_LIMIT}: " + ", ".join(f"{n} {what}" for what, n in counts.items())
 
 
 GLOBAL = {"new": cmd_new, "start-task": cmd_start_task, "record-task": cmd_record_task, "log": cmd_log, "history": cmd_history, "doctor": cmd_doctor, "init": cmd_init}

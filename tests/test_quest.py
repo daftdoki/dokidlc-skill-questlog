@@ -2636,3 +2636,50 @@ def test_explore_and_interview_references_allow_recommending_abandon():
     for name in ("explore.md", "interview.md"):
         text = (REFERENCES / name).read_text()
         assert "abandon" in text and "decisive reason" in text, name
+
+
+# --- guidance lines and the history line ----------------------------------------------------------------
+
+def test_pushback_counts_tags_at_explore(tmp_path, monkeypatch, capsys):
+    qdir, qid = _idea(tmp_path, monkeypatch)
+    quest.main([qid, "explore"]); d = _at(qdir, qid)
+    text = (d / "idea.md").read_text().replace("## Questions and answers\n", "## Questions and answers\n\nQ: a? A: no (pushback)\nQ: b? A: yes\nQ: c? A: other (pushback)\n")
+    (d / "idea.md").write_text(text.replace("## Why\n", "## Why\n\nnot a (pushback) here\n")); capsys.readouterr()
+    quest.main([qid])
+    assert "\npushback: 2\n" in capsys.readouterr().out
+    qdir, cid = _at_choose(tmp_path / "other", monkeypatch, capsys)
+    quest.main([cid])
+    assert "\npushback: 0\n" in capsys.readouterr().out
+
+
+def test_guidance_names_idea_md_at_draft_goal_only_when_it_exists(tmp_path, monkeypatch, capsys):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    quest.main([qid, "start", "--quest"]); d = _at(qdir, qid)
+    assert f"idea: {d / 'idea.md'}" in capsys.readouterr().out
+    (d / "goal.md").write_text("# Goal\n"); quest.main([qid, "next"]); capsys.readouterr()
+    quest.main([qid])
+    assert f"idea: {d / 'idea.md'}" in capsys.readouterr().out
+    quest.main(["new", "Plain", "--quest"])
+    pid = next(fm["id"] for _, fm in quest.load_quests(qdir) if fm["title"] == "Plain")
+    quest.main([pid, "start"]); capsys.readouterr()
+    quest.main([pid])
+    assert "idea:" not in capsys.readouterr().out
+
+
+def test_history_counts_the_last_ten_explored_ideas(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    quest.main(["new", "Never explored"]); capsys.readouterr()
+    quest.main(["history"])
+    assert "explored ideas" not in capsys.readouterr().out
+    qdir, a = _at_choose(tmp_path, monkeypatch, capsys, "Started then dropped")
+    quest.main([a, "start", "--chore"]); quest.main([a, "abandon", "changed my mind"])
+    _, b = _at_choose(tmp_path, monkeypatch, capsys, "Dropped at the gate")
+    quest.main([b, "abandon", "not worth it"])
+    _, c = _at_choose(tmp_path, monkeypatch, capsys, "Parked")
+    quest.main([c, "defer"])
+    _, e = _idea(tmp_path, monkeypatch, "Still going")
+    quest.main([e, "explore"]); capsys.readouterr()
+    quest.main(["history"])
+    assert "explored ideas, last 10: 1 started, 1 deferred, 1 abandoned, 1 exploring" in capsys.readouterr().out
+    quest.main(["history", "--all", "--limit", "1"])
+    assert "explored ideas, last 10: 1 started, 1 deferred, 1 abandoned, 1 exploring" in capsys.readouterr().out
