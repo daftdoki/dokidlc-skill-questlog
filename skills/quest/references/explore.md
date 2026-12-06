@@ -54,7 +54,8 @@ the next verb.
 4. Take the new Open items to the creator, and tick each one. Write the
    Verdict. Done when every item is ticked with Evidence.
 5. Run `quest ID next`. It refuses and names each item still open, or
-   the missing pass; `--confirmed` does not pass it.
+   the missing pass; `--confirmed` does not pass it. Done when the
+   quest is at choose workflow.
 
 ## Choose workflow
 

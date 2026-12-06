@@ -93,9 +93,10 @@ STATES = (
           "Do each item under ## Release in plan.md, tick it, then run: quest {id} next",
           applies=lambda d, fm: bool(release_items(d, fm)), absent="no Release items"),
 )
+IDEA_FILE = "idea.md"
 # An idea may pass these two before the machine: it has no kind yet, so they stand apart from STATES and no kind skips them.
 IDEA_STATES = (
-    State("explore", "idea.md", False, "review-idea", "idea-review.md", "explore.md", "exploring",
+    State("explore", IDEA_FILE, False, "review-idea", "idea-review.md", "explore.md", "exploring",
           "Explore with the creator as references/explore.md says, recording into idea.md; dispatch the cold read "
           "once the Breadth is ticked; then run: quest {id} next"),
     State("choose workflow", None, False, None, None, "explore.md", "choosing the workflow",
@@ -1377,7 +1378,6 @@ def checklist_refusal(s: State, fm: dict, text: str) -> str | None:
     return f"{label}: {what}\n{todo}, then run: quest {fm['id']} next --confirmed" if what else None
 
 
-IDEA_FILE = "idea.md"
 PUSHBACK = "(pushback)"
 
 
@@ -1595,7 +1595,7 @@ CHOOSE_REFUSAL = ("{id} is at choose workflow. choose workflow is the creator's:
 
 def explore_refusal(d: Path, fm: dict) -> str | None:
     """Why explore cannot end: a Breadth or Open item unticked or ticked with no Evidence line, or no cold read; None when it can."""
-    text = (d / "idea.md").read_text()
+    text = (d / IDEA_FILE).read_text()
     problems = []
     for heading in IDEA_HEADINGS:
         for n, it in enumerate(checklist_items(text, heading), 1):
@@ -1888,7 +1888,7 @@ def enter_next(root: Path, d: Path, fm: dict, s: State, record: dict | None = No
     print(say(fm))
     print_guidance(fm, root, d)
     if nxt in BY_NAME and BY_NAME[nxt].creator and s.name != "draft goal":
-        notify_desktop(f"quest {fm['id']}", say(fm))     # a gate reached by the run; draft goal to review goal is the agent's own move
+        notify_desktop(f"quest {fm['id']}", say(fm).splitlines()[0])     # a gate reached by the run; draft goal to review goal is the agent's own move
     if nxt in BY_NAME and BY_NAME[nxt].nudge and file_for(s, fm) and shutil.which("iirc"):
         print(f"iirc: what did you learn while {s.doing} on your own? One `iirc write` page per finding, `--ref {d.relative_to(root)}/{file_for(s, fm)}`, before you run the next state.")
 

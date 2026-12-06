@@ -32,7 +32,7 @@ one of the files under the skill's `references/`: one per working
 state, including explore, and one for a chore's brief, each with the
 document's sections and a review rubric. `interview.md` beside them
 holds the interview rules that explore, draft goal, and the brief
-share.
+share, and `review-loop.md` holds the loop every review state runs.
 `quest ID` prints the path. A file at `docs/quests/guidance/STAGE.md`
 adds your project's rules; the agent reads it after the plugin's file,
 and it wins where they differ. `quest doctor` checks that the directory

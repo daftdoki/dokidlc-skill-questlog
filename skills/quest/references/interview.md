@@ -44,7 +44,8 @@ the state's steps and the file's sections.
 know: an option, a prior-art example, a constraint the code holds, an
 idea from another domain. Then at most three questions about it.
 Dispatch fact-finders for prior art and code facts while the
-conversation runs.
+conversation runs. Each piece of prior art found gets an iirc page cited
+to its source.
 
 **The seven breadth areas.** By the end, each area has been raised with
 the creator, and its Breadth item is ticked:

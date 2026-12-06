@@ -24,8 +24,7 @@ idea.
    Glob, where a question turns on them.
 2. List the questions that `idea.md` does not answer and whose answer
    would change the choice of workflow: task, prototype, chore, quest,
-   defer, or abandon. A question the file answers, or one whose answer
-   leaves the choice where it is, is not on the list.
+   defer, or abandon.
 3. Write the strongest case against doing the idea at all, in at most
    three sentences. Argue it as its best advocate would, from the facts
    in the file and the code.
