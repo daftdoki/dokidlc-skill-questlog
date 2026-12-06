@@ -107,8 +107,8 @@ ALL_STATES = IDEA_STATES + STATES
 BY_NAME = {s.name: s for s in ALL_STATES}
 IDEA_HEADINGS = ("## Breadth", "## Open")       # the checklists explore ends on
 BREADTH = ("the why", "why now", "anti-goals", "prior art", "what exists today", "the options", "the case against")
-IDEA_SKELETON = "# Idea: {title}\n\n## Why\n\n## Breadth\n\n" + "".join(f"- [ ] {n}. {a}\n" for n, a in enumerate(BREADTH, 1)) + \
-    "\n## Open\n\n## Options\n\n## Case against\n\n## Questions and answers\n\n## Verdict\n"
+IDEA_SKELETON = (f"# Idea: {{title}}\n\n## Why\n\n{IDEA_HEADINGS[0]}\n\n" + "".join(f"- [ ] {n}. {a}\n" for n, a in enumerate(BREADTH, 1))
+                 + f"\n{IDEA_HEADINGS[1]}\n\n## Options\n\n## Case against\n\n## Questions and answers\n\n## Verdict\n")
 # What each kind passes over, written into the history as skipped entries when the entry is shaped. The history is the record:
 # a chore opened before the brief carries only the research and design skips, so it still writes goal.md and plan.md.
 KIND_SKIPS = {

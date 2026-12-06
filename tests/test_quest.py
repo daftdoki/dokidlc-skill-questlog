@@ -2632,6 +2632,12 @@ def test_backlog_idea_prints_the_workflow_table(tmp_path, monkeypatch, capsys):
     assert names == ["task", "prototype", "chore", "quest", "abandon", "explore"] and f"quest {qid} defer" not in out
 
 
+def test_choose_workflow_notifies_with_the_state_line_only(tmp_path, monkeypatch, capsys, desktop_notifications):
+    qdir, qid = _at_choose(tmp_path, monkeypatch, capsys)
+    title, text = desktop_notifications[-1]
+    assert title == f"quest {qid}" and text.startswith(f"{qid} is at choose workflow.") and "\n" not in text and "start --task" not in text
+
+
 def test_explore_and_interview_references_allow_recommending_abandon():
     for name in ("explore.md", "interview.md"):
         text = (REFERENCES / name).read_text()
