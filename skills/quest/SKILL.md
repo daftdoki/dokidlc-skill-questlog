@@ -1,6 +1,6 @@
 ---
 name: quest
-description: Track work as ideas, tasks, chores, and quests through one flat machine of states with three creator gates. Use when the creator asks to capture, open, start, defer, accept, skip, or abandon work, when a state's file is written and the quest should move, or when a session needs to know what is open or completed.
+description: Track work as ideas, tasks, chores, and quests through one flat machine of states with three creator gates. Use when the creator asks to capture, explore, open, start, defer, accept, skip, rename, or abandon work, when a state's file is written and the quest should move, or when a session needs to know what is open or completed.
 ---
 
 # Quest
@@ -26,7 +26,8 @@ and what to do next, and that line is your next instruction.
 
 ## Who does what
 
-You draft and run the states. The creator decides at three gates.
+You draft and run the states. The creator decides at three gates, and
+at a fourth, choose workflow, for an idea that was explored.
 
 Yours at any time: `quest log`, `quest history`, `quest ID`, `quest
 doctor`. Yours once a state's work is done: `quest ID next`, which
@@ -34,9 +35,9 @@ leaves every state but the three gates. It refuses at a gate.
 
 The creator's, run only when the creator asked for it in this
 conversation and after you have shown the exact command: `quest new`,
-`quest start-task`, `quest record-task`, `quest ID start`, `quest ID
-defer`, `quest ID accept`, `quest ID skip`, `quest ID abandon`, `quest
-init`. No permission rule prompts on them;
+`quest start-task`, `quest record-task`, `quest ID explore`, `quest ID
+start`, `quest ID defer`, `quest ID accept`, `quest ID skip`, `quest ID
+abandon`, `quest ID rename`, `quest init`. No permission rule prompts on them;
 this rule is what keeps them the creator's. `quest ID next
 --confirmed`, which leaves an agent gate whose loop stopped short or
 records a Done when changed since the goal gate, and `quest ID accept
@@ -57,12 +58,20 @@ that publishes or reaches other people. Accept at evaluate goal enters
 release when the document has Release items, and completes the quest
 when it has none.
 
+An idea can pass two states before the machine, while it has no kind.
+At explore you and the creator widen and grill it, recording into
+`idea.md`. Choose workflow is a creator gate: the creator starts it as
+a task, prototype, chore, or quest, or defers, abandons, or explores
+more. `next` and `accept` refuse there; the creator's word names one of
+those commands. Explore is optional: an idea can start straight from the
+backlog.
+
 An entry has one of four kinds, and the kind decides which states it
 passes over. The skips are written into its history when its workflow is chosen.
 
 | Kind | For | States | Document |
 |---|---|---|---|
-| idea | a captured description, no workflow chosen yet | none; it waits in the backlog | none |
+| idea | a captured description, no workflow chosen yet | explore and choose workflow when explored; otherwise it waits in the backlog | `idea.md` when explored |
 | task | a change that fits one sentence and about three files | implement, evaluate goal | none; the commits are the record |
 | chore | a Goal that fits two sentences and needs no design | draft goal, review goal, implement, review implementation, evaluate goal, release | `brief.md`: the goal and the steps |
 | quest | anything else | all | `goal.md`, `research.md`, `design.md`, `plan.md` |
@@ -75,6 +84,8 @@ file either way.
 
 | State | Writes | Reference | Reviewer | Record | Gate |
 |---|---|---|---|---|---|
+| explore | `idea.md` | `references/explore.md` | `questlog:review-idea`, one pass | `idea-review.md` | agent |
+| choose workflow | | `references/explore.md` | | | creator |
 | draft goal | `goal.md` | `references/goal.md` | | | agent |
 | review goal | | `references/goal.md` | `questlog:review-goal` | `goal-review.md` | creator |
 | research | `research.md` | `references/research.md` | | | agent |
@@ -91,7 +102,8 @@ file either way.
 `quest ID` and `quest ID start` print `guidance:` with the reference to
 read first, `document:` with the absolute path of the file under
 review, `gate:` with who leaves the state, `reviewer:` and `record:` in
-a review state, `interview:` and `ready:` at the goal states,
+a review state, `interview:`, `ready:`, and `idea:` at the goal states,
+`pushback:` at the idea states,
 `checklist:` from implement on, `release:` at release, and `overlay:` when the project has
 `docs/quests/guidance/STAGE.md`, which is read second and wins where
 they differ.
@@ -172,27 +184,33 @@ title, the Goal, and the Done when, then show and run `quest new "Title"
 
 When the creator says to start an idea whose description already names
 the change and fits one sentence, ask nothing: say the workflow in one
-line and run `quest ID start --task` on their word. Otherwise choose it
-in one message of at most three questions, each with a recommended
-answer drawn from the description and the code, so the common reply is
-"yes"; the later questions apply only when the first answer is no:
+line and run `quest ID start --task` on their word. Otherwise the idea's
+state line prints the workflow table. Ask in one message: explore it
+first, or which workflow from the table? Recommend from the description
+and the code, so the common reply is "yes":
 
-1. Can the change be said in one sentence, touching about three files?
-   Yes is a task, and the run begins at implement. Add: is it a
-   throwaway to learn from? Yes is `--prototype`.
-2. Do you know what you want, or do you want to explore what is
-   possible? That is `--define` or `--explore`, for a quest.
-3. Will the work need decisions between alternatives, or is it clear how
-   to build once the goal is written? Alternatives is a quest, clear is
-   a chore.
+- explore, when the description leaves the why, the options, or the
+  case against open;
+- a task, when the change fits one sentence and about three files, with
+  `--prototype` when it is a throwaway to learn from;
+- a chore, when the Goal fits two sentences and needs no design;
+- a quest otherwise.
 
-Then show and run `quest ID start` with the flags the answers give. An
+When the creator says to explore an idea, show and run `quest ID
+explore`; the state line is the instruction, and choose workflow ends
+it.
+
+Then show and run `quest ID start` with the flag the answer gives. An
 entry that never started can be given another workflow the same way; one
 that started resumes with plain `quest ID start`. Work that outgrows its
 workflow, or a
 prototype that taught what the real work is, gets a new entry: `quest
 new "Title" --chore --from ID` or `--quest --from ID`, which cites the
 earlier entry and copies its `## Learned` paragraph.
+
+When the creator asks to rename an entry, show and run `quest ID rename
+"Title"`. It lists the files that still cite the old directory name;
+edit them only on the creator's word.
 
 When the creator says to move on at a gate, name the state and
 summarize in one line what they are accepting, then show and run
@@ -233,8 +251,8 @@ refuses an empty one.
 - If `quest` refuses with "newer questlog", tell the creator to update
   the plugin. If `quest doctor` reports stale ask rules, an older
   plugin wrote them; `quest doctor --fix` drops them. If it refuses
-  with "format 6", run `quest
-  doctor` to see the moves it proposes, and ask the creator before
-  `quest doctor --fix`. If it refuses with "format-6 first", the tracker
-  predates format 6: the creator runs that tagged version's `quest
-  doctor --fix` before this one can read it.
+  with "format 9", or with entries at the root of `docs/quests/`, run
+  `quest doctor` to see the changes it proposes, and ask the creator
+  before `quest doctor --fix`. If it refuses with "55dd1a2 first" or
+  "format-6 first", the tracker is older: the creator runs that
+  version's `quest doctor --fix` before this one can read it.

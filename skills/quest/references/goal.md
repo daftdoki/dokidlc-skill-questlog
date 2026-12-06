@@ -8,27 +8,27 @@ review goal; read it before you write, and run its loop once `quest ID
 next` has entered review goal.
 
 Draft goal states the outcome, the stories, and what done means; how
-to build it belongs to design and plan. It reads `quest.md`, iirc,
-and the creator. It ends when every question in the readiness table is
+to build it belongs to design and plan. It reads `quest.md`, `idea.md`
+when the idea was explored, iirc, and the creator. It ends when every question in the readiness table is
 answered.
 
 ## What the stage produces
 
 `goal.md` records what the creator wants and the interview that got
 there. It has these parts, in this order: Background, Ready to start
-when, Questions and answers, and after an explore interview Options
-seen. The result is judged by one list, the Done when checklist in
+when, and Questions and answers. The result is judged by one list, the Done when checklist in
 `quest.md`: draft goal writes it there as `- [ ] N. text` items, from the
 creator's first words and the interview, and the goal gate records the
 items. An entry that began as an idea holds a placeholder Goal and an
 empty Done when above the creator's Description: write both from the
-Description and the interview, in the creator's words.
+Description and the interview, in the creator's words. When the idea
+was explored, `quest ID` prints `idea: PATH`: draft from `idea.md` and
+`quest.md` together, and ask only what `idea.md` leaves open.
 
 ## Interview
 
-`quest ID start` recorded the depth, and `quest ID` prints it as
-`interview: define` or `interview: explore`. Both end with the
-readiness table filled; they differ in how they get there.
+Interview the creator as `interview.md`, sections Rounds and Define,
+says. The interview ends with the readiness table filled.
 
 The readiness table, `## Ready to start when`, lists the questions the
 goal must answer before work starts, and for each who answered it: the
@@ -59,35 +59,10 @@ existed has none, and the script lets it pass.
 | What has already been decided? | nobody | |
 ```
 
-Define is for a creator who knows what they want. A round is one
-message of at most five questions, ordered by how much the answer
-changes the work, each numbered with a recommended answer. The round
-opens with the convention: a bare "yes" takes the recommendation, and a
-yes-or-no question is worded so that "yes" is it. A question whose
-answer depends on another in the same round belongs to the next round.
-A fact that lives in the code, the docs, or iirc goes to
-`questlog:fact-finder`, and the round does not wait for it. The
-interview ends when every question is answered by the creator, or
-after two rounds with the open ones answered by assumption.
-
-Explore is for a creator who has an outcome in mind and wants to find
-what they do not know. You teach before you ask. Each message carries
-one thing the creator may not know, an option, a prior-art example, a
-constraint the code holds, an idea from another domain, and then at
-most three questions about it. Dispatch fact-finders for prior art and
-code facts while the conversation runs, so it does not wait on them.
-There is no question cap and no readiness exit: explore ends when the
-creator says they have what they need, and only then does the
-readiness table fill and the goal get written. Explore is breadth about the
-outcome, in conversation; research is depth on the surviving questions,
-in a document, without the creator. A comparison matrix in an explore
-conversation has crossed that line.
-
 ## Writing
 
-Record each answer as it arrives under `## Questions and answers`, as
-`Q: ... A: ...`, dated by round, in the creator's words where they gave
-them, and edit the section the answer changes in the same turn.
+Record each answer under `## Questions and answers` as `Q: ... A:
+...`, dated by round.
 
 Background says what exists today and why the work is wanted, with the
 files or sources that show it. A hypothesis the goal turns on has its
@@ -101,12 +76,6 @@ a tracker converts; write it as ", and".
 
 User stories belong here when they fit, in the creator's words. Write
 none the creator did not give.
-
-After explore, `## Options seen` lists one line per option the
-conversation raised, with why it stayed or fell. The design reviewer
-and a later session read it, and research deepens the survivors instead
-of reopening the space. Each piece of prior art found gets an iirc page
-cited to its source.
 
 ## Review
 

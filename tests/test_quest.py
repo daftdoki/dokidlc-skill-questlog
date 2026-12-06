@@ -2683,3 +2683,21 @@ def test_history_counts_the_last_ten_explored_ideas(tmp_path, monkeypatch, capsy
     assert "explored ideas, last 10: 1 started, 1 deferred, 1 abandoned, 1 exploring" in capsys.readouterr().out
     quest.main(["history", "--all", "--limit", "1"])
     assert "explored ideas, last 10: 1 started, 1 deferred, 1 abandoned, 1 exploring" in capsys.readouterr().out
+
+
+# --- docs -------------------------------------------------------------------------------------------------
+
+def test_goal_brief_and_explore_name_the_interview_reference():
+    """The interview rules live once, in interview.md; goal, brief, and explore point at it."""
+    assert (REFERENCES / "interview.md").is_file()
+    for name in ("goal.md", quest.BRIEF, "explore.md"):
+        assert "interview.md" in (REFERENCES / name).read_text(), name
+    goal = (REFERENCES / "goal.md").read_text()
+    assert "Options seen" not in goal and "interview: explore" not in goal and "idea.md" in goal
+
+
+def test_measures_doc_exists_and_readme_links_it():
+    text = (ROOT / "docs" / "measures.md").read_text()
+    for word in ("abandon", "pushback", "--from", "Clarification", "rounds"):
+        assert word in text, word
+    assert "docs/measures.md" in (ROOT / "README.md").read_text()

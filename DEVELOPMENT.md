@@ -7,7 +7,7 @@
 bin/quest                    the command; Python under uv run --script
 skills/quest/SKILL.md        the agent's rules; short, and points at references/
 skills/quest/references/     one file per working state, brief.md for a chore, and review-loop.md: the loop every review state runs
-agents/                      six stage reviewers and the fact finder, one markdown file each
+agents/                      six stage reviewers, the review-idea cold read, and the fact finder, one markdown file each
 hooks/hooks.json             PreToolUse guard and SessionStart doctor
 scripts/guard.sh             POSIX shim: exits 0 unless the tracker is touched, 2 if uv is missing
 scripts/guard.py             the checker: deny hand edits and writes into the tracker
@@ -63,10 +63,11 @@ other non-zero exits as allow, which is why the shim is POSIX sh.
 ## Format and compatibility
 
 The quest log header records `questlog format N` and the plugin commit.
-`FORMAT` in `bin/quest` is the version the code understands. A format 6
-tracker is migrated by `quest doctor --fix`; older ones are refused with a
-pointer to the git tag `format-6`, the last version that carried their
-migrations; newer data is refused with exit 2. Bump `FORMAT` when an
+`FORMAT` in `bin/quest` is the version the code understands. A format 9
+tracker is converted by `quest doctor --fix`. Formats 6 to 8 are refused
+with a pointer to questlog `55dd1a2`, the last version that converted
+them, and older ones with a pointer to the git tag `format-6`; newer
+data is refused with exit 2. Bump `FORMAT` when an
 older plugin would write the tracker wrongly, with a migration when
 anything moves.
 
@@ -106,22 +107,26 @@ anything moves.
   a task's and an entry's past the goal gate are recorded, and an entry
   at release has its items ticked. A recorded `checklist` is rehashed,
   since a step's words no longer hold its number or its evidence.
+- Format 10 added the idea states, explore and choose workflow, and the
+  `description_hash` key. The conversion records the hash for each open
+  entry with a Description, drops `interview:` past review goal, and
+  turns an explore interview at the goal states into `define`. The
+  format 6, 7, and 8 conversion code left with it; `55dd1a2` keeps it.
 
 The format number is read from the log header, but what a format changes
 lives in `quest.md` or in where it sits. `check_format` runs on every
 verb but doctor and refuses a tracker it cannot use: a header above
-`FORMAT`; a header of 6, or any bucketed entry directly under
-`docs/quests/` (`at_root`); a header of 7 or 8; or a header below 6, or any page
-`predates_format_6` marks (the format 5 shape, or an older stamp). With
-no header, or a foreign `README.md`, the pages and their places decide.
-The doctor reports the same cases as rows; the format 6 row lists the
-directory every root entry would move to and each open entry's format 9
-conversion, and carries `regenerate_tracker` as its repair, which runs
-`place_entries` over the misplaced entries, then `convert_entries`, and
-rewrites the log. `misplaced` is the pure question and `move_entry` the
-one move. The next format keeps that shape: a predicate, a pure
-mapping, a doctor row that lists what `--fix` will do and carries the
-repair, and nothing in the command path that knows the old shape.
+`FORMAT`; a header below 6, or any page `predates_format_6` marks; a
+header of 6 to 8; a header of 9; or any bucketed entry directly under
+`docs/quests/` (`at_root`). The doctor reports the same cases as rows.
+The format 9 row lists each open entry's conversion and carries
+`convert_tracker`, which writes each `conversion` and then runs
+`place_entries`, so root entries move in the same `--fix`. The
+root-entry row carries `regenerate_tracker`. `misplaced` is the pure
+question and `move_entry` the one move. The next format keeps that
+shape: a predicate, a pure mapping, a doctor row that lists what `--fix`
+will do and carries the repair, and nothing in the command path that
+knows the old shape.
 `tracker_gate` and `settings_gate` refuse a linked or unwritable target
 before any verb writes; a new writer goes through one of them, and a
 move goes through `safe_write_path` at both ends.

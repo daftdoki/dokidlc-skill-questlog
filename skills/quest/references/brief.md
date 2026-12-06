@@ -29,7 +29,8 @@ Read the Goal and the Done when checklist in `quest.md`. When the chore
 began as an idea, they are a placeholder and an empty list above the
 creator's Description: write both from the Description and the
 interview, in the creator's words, the Done when as `- [ ] N. text`
-items. Read the
+items. When the idea was explored, `quest ID` prints `idea: PATH`:
+draft from `idea.md` and `quest.md` together. Read the
 code each step will
 touch, so the steps name real functions and real files. Search iirc
 for the title and for each tool the steps touch.
@@ -38,11 +39,9 @@ A chore that turns on an untested hypothesis runs the test now, and its
 result goes into Background. A chore that needs a decision between
 alternatives is a quest: tell the creator before you write.
 
-Ask the creator one round of at most five questions: only what the
-creator alone knows, numbered, each with a recommended answer, opening
-with the convention that a bare "yes" takes the recommendation. A fact
-that lives in the code, the docs, or iirc goes to
-`questlog:fact-finder`, and the round does not wait for it. The brief's
+Ask the creator one round, as `interview.md`, sections Rounds and
+Define, says, and only what `idea.md`, when there is one, leaves open.
+The brief's
 readiness table asks the goal's first five questions and a sixth:
 "Are the steps clear?" `quest ID next` refuses while a question is
 answered by nobody, and an answer by assumption carries its note.

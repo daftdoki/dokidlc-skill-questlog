@@ -28,9 +28,11 @@ time something lands in it. `ls docs/quests/active` is the shortest
 answer to "what is going on".
 
 Before the agent works a state it reads the plugin's reference for it,
-seven files under the skill's `references/`, one per working state and
-one for a chore's brief, each with the document's sections and a review
-rubric.
+one of the files under the skill's `references/`: one per working
+state, including explore, and one for a chore's brief, each with the
+document's sections and a review rubric. `interview.md` beside them
+holds the interview rules that explore, draft goal, and the brief
+share.
 `quest ID` prints the path. A file at `docs/quests/guidance/STAGE.md`
 adds your project's rules; the agent reads it after the plugin's file,
 and it wins where they differ. `quest doctor` checks that the directory
@@ -52,7 +54,8 @@ the loop up from the last pass.
 id: 2609051012-k3
 title: Discover the bridge over mDNS
 kind: quest                # or chore, task, idea
-interview: define          # a quest's goal interview depth, or explore; set at start
+interview: define          # a quest's goal interview, set at start; the conversion to format 10 drops it past review goal
+description_hash: 3b1f0c9a7d2e   # the first 12 hex digits of the SHA-256 of the Description, written by new; a change stops next, accept, and skip
 prototype: true            # a task started with --prototype; evaluate goal needs a ## Learned paragraph below
 from: 2609042210-7q        # the entry this one cites, written by new --from
 commits: 3f2a9c81d0e5c7a4b8f19e2d6a3c5b7e9f1d2a4c..b41e0d27a9c3f5e8d1b2c4a6e9f3d7b1c5a8e2f0  # a task written by record-task: the full shas of the commits that did the work
@@ -60,8 +63,8 @@ checklist:                 # the plan's or brief's steps as accepted, recorded o
 - 3f2a9c81d0
 done_when:                 # the Done when items as accepted, recorded at the goal gate; a task's at creation
 - the bridge answers on the LAN
-state: review plan         # a state name, or backlog, completed, abandoned
-resume: review plan        # only while deferred; start removes it
+state: review plan         # a state name, explore or choose workflow for an idea, or backlog, completed, abandoned
+resume: review plan        # only while deferred, explore for an idea; start or explore removes it
 history:
 - state: backlog
   at: '2026-09-05T10:12:00Z'
@@ -99,6 +102,24 @@ records the items in `done_when:`, and from then a changed item stops
 `accept --confirmed` records the new list. At evaluate goal, `accept`
 refuses an unticked item and a tick with no evidence. A task's one item
 is its `--done-when` text or its title, recorded when it is written.
+
+The Description holds the creator's words as `quest new` wrote them.
+`description_hash:` records its hash, and from then an edit to the
+Description stops `next`, `accept`, and `skip` until the creator's `next
+--confirmed` or `accept --confirmed` records the new text. An entry with
+no Description has no hash and no check.
+
+An idea can be explored before its workflow is chosen. `quest ID
+explore` moves it to the explore state and writes `idea.md` beside
+`quest.md` the first time: the Why, the seven Breadth items, the Open
+list, the Options, the Case against, the Questions and answers, and the
+Verdict. The cold read writes `idea-review.md`. `quest ID next` out of
+explore refuses while a Breadth or Open item is unticked or has no
+Evidence line, or while `idea-review.md` has no `## Pass 1`. Choose
+workflow is the creator's gate: `start` gives the kind, `defer` parks it
+to resume at explore, `abandon` keeps `idea.md` in `abandoned/`, and
+`explore` returns to explore. `quest history` adds one line counting how
+the last ten explored ideas left the idea states.
 
 An idea's body holds only its `## Description`, or nothing when the
 creator gave no words. `start` with a kind writes a placeholder Goal
@@ -173,7 +194,9 @@ verdict, and the session and the reviewer judge the rest.
 
 | State | Job | Reads | Writes | Exit | Gate |
 |---|---|---|---|---|---|
-| draft goal | the outcome, the stories, what done means; how to build it belongs to design and plan | `quest.md`, iirc, the creator | `goal.md`, or `brief.md` for a chore, with the readiness table | every readiness question answered | agent |
+| explore | widen and grill an idea before it has a kind; what the work must achieve belongs to goal | `quest.md`, the code, iirc, the creator | `idea.md`, `idea-review.md` | every Breadth and Open item ticked with Evidence, and the cold read's pass recorded | agent |
+| choose workflow | the creator picks a workflow, defers, abandons, or explores more | `idea.md`, the workflow table | nothing; the verb the creator names | the creator's word | creator: `start`, `defer`, `abandon`, or `explore` |
+| draft goal | the outcome, the stories, what done means; how to build it belongs to design and plan | `quest.md`, `idea.md` when explored, iirc, the creator | `goal.md`, or `brief.md` for a chore, with the readiness table | every readiness question answered | agent |
 | review goal | grade the goal | the goal, the rubric | `goal-review.md` or `brief-review.md` | one pass, Blocking fixed, Clarifications as questions | creator: `accept` |
 | research | open the design space; the decision belongs to design | goal, related quests, iirc, the web | `research.md` | every design question has its options or is deferred | agent |
 | review research | grade the research | the research, the rubric, the code | `research-review.md` | one pass, Blocking fixed, Clarifications answered and recorded | agent |
@@ -188,29 +211,32 @@ verdict, and the session and the reviewer judge the rest.
 
 ## Migrating from an older format
 
-The quest log's header names its format. This plugin writes format 9. A
-format 7 or 8 tracker is refused by every verb until `quest doctor --fix`
-converts its open entries: an idea's Goal text moves to its Description
-and its placeholders go; a prose Done when splits at semicolons into
-items, recorded when the entry has passed its goal gate, and ticked with
-"accepted at evaluate goal" evidence for an entry at release; a recorded
-`checklist:` is rehashed. Plain `quest doctor` lists each entry's move
-first. Completed and abandoned entries are left as they are. A format 6 tracker, its entries flat under `docs/quests/`, is refused by
-every verb until `quest doctor --fix` moves each entry into the directory
-its state names; plain `quest doctor` first lists the moves, one `ID ->
-STATE/` line each, so you can read them before anything moves. A tracker
-older than format 6 is refused with a pointer to the git tag `format-6`
-on this repository, the last version that migrated those formats; run
-that version's `quest doctor --fix` first.
+The quest log's header names its format. This plugin writes format 10.
+A format 9 tracker is refused by every verb until `quest doctor --fix`
+converts its open entries: each entry with a Description and no hash
+gets `description_hash:`, an entry past review goal loses `interview:`,
+and an explore interview at draft goal or review goal becomes `define`.
+Plain `quest doctor` lists each entry's change first. Completed and
+abandoned entries are left as they are. A format 6, 7, or 8 tracker is
+refused with a pointer to questlog `55dd1a2`, the last version that
+converted those formats; run that version's `quest doctor --fix` first.
+A tracker older than format 6 is refused with a pointer to the git tag
+`format-6` on this repository.
+
+An entry left at the root of `docs/quests/`, outside every bucket, is
+refused by every verb until `quest doctor --fix` moves it into the
+directory its state names.
 
 ## What the agent dispatches
 
-The plugin ships seven subagents, named `questlog:NAME` once it is
+The plugin ships eight subagents, named `questlog:NAME` once it is
 enabled. Six are reviewers, `review-goal` through `review-plan`,
 `review-implement`, and `review-result`, one per review state and one for
 evaluate goal; each reads `references/review-loop.md` and then its
 stage's Review section, and reports.
-The seventh, `fact-finder`, answers a factual question from the code, the
+`review-idea` reads an explored idea cold, once, and returns the
+questions nobody asked and the case against; it runs no loop.
+The eighth, `fact-finder`, answers a factual question from the code, the
 docs, iirc, or the web, so the agent asks you only what you alone know.
 Each agent's model and effort are set in its own file under `agents/`;
 all inherit the session's until you change one.
